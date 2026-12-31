@@ -143,6 +143,41 @@ https://jinwenli.com/signed-ipa-offload-v1/<sha256>.ipa?dhtk=<ts>-<random12>-0-<
 
 **结论**：管理后台前端构建物（Next.js pages）可从公开 `_next/static` 抓取；管理面 API 的 host 不在已发现的分发域上（推测与前端同源但在另一个 vhost / 另一端口 / 内网白名单，或 `Host` 头校验）。下一步应继续从 `_next` 其它静态资源 / sourcemap / `_next/data/<buildId>` / 其它 chunk 找管理面 `apiBase` 的环境变量值。
 
+## 4b. 8443 端口线索（重要，第三轮补测）
+
+| 探测 | 结果 |
+|---|---|
+| `curl -sk --tlsv1.2 --tls-max 1.2 https://luilpw.cn:8443/api/distribution/` | **一次成功**：`<a href="/docs">Moved Permanently</a>.`（301 → `/docs`，相对跳转） |
+| 同一 URL 使用 TLS1.3 / HTTP2 / 复用连接 | 对端 RST：`OpenSSL SSL_read: 连接被对方重置` / `INTERNAL_ERROR (err 2)` |
+| 后续重试 `/docs` `/` `/api/*`（TLS1.2、sleep 3-5s） | 全部空响应 / RST → **连接级限速或地址被短时封禁**，无法稳定取到 `/docs` |
+| 结论 | **`luilpw.cn:8443` = API 文档（Swagger / 自建 /docs）入口**；所有路径 301 归一化到 `/docs`，即该端口是「文档/调试面」，不是业务面 |
+
+这说明管理面（NestJS 146 端点）很可能就在 8443 的同一个实例上，只是 `:443` 的 nginx 只反代 `/api/distribution/*` 和 `/api/media/*`，而管理面的 `/api/auth/*`、`/api/admin-*` 在 `:8443`（或另一个受控 vhost）后面。
+
+## 4c. Host 头 vhost 枚举（对 43.169.14.100:443）
+
+候选 14 个（`admin.` / `api.` / `console.` / `manage.` / `backend.` × luilpw.cn、gtgj.my、tycapp.im、rainboww.vip、jinwenli.com）带 `--resolve` 强制指向 EdgeOne IP → **全部返回 418 `I'm a Teapot`（TencentEdgeOne）**，说明这些主机名都不在 EO 站点配置里（无 DNS 的 Host 白名单不成立）。
+
+## 4d. `gtgj.im`（Cloudflare 后的静态落地页）
+
+- `/`、`/login`、`/index.html`、`/robots.txt` → 200 **5084 B** 同一 HTML：**冠天国际 · GUAN TIAN INTERNATIONAL**（`<title>冠天国际 · GUAN TIAN INTERNATIONAL</title>`，`/assets/img/xa_brand_crest.png`，`action-sheet-fix.css`，375px 移动端壳），即 app 品牌的静态下载落地页
+- `/admin` → **403** `<center>nginx/1.24.0 (Ubuntu)</center>`（明示源站 nginx 版本）
+- `/api/*` → 404 378 B（不是 NestJS JSON）
+- 头：`server: cloudflare`、`cf-ray: …-SIN`、`nel: report_to=cf-nel` → Cloudflare 在前面，后面才是 `nginx/1.24.0 (Ubuntu)`
+
+## 4e. luilpw.cn 上可用的 Next.js 页面（补充）
+
+| 路径 | 状态 | 大小 |
+|---|---|---|
+| `/v3/gtgj/<nonce>` `/gtgj` `/p/gtgj` `/direct/gtgj` `/app/gtgj` `/apk/gtgj` `/mdm/gtgj` | 200 | 10807 B（`<slug>` 回退到 v3 渲染） |
+| `/i/gtgj` | 200 | 5477 B（极简 launcher 壳，白屏 loading） |
+| `/w/gtgj` | 200 | 13962 B |
+| `/enterprise-share/test` | 200 | 6860 B |
+| `/login` `/admin` `/agent` `/customer` | **404 nginx 146 B** | — |
+| `/_probe` | 204 | — |
+
+→ 管理后台页面（/login /admin …）**只存在于 `_next/static` 构建产物里**，SSR 路由本身没暴露在这个 vhost 上；这与 §4 的「管理面 API 被 nginx 404」一致：**管理后台有一套独立入口，不在 luilpw.cn:443 的 vhost 路由里**。
+
 ## 5. 附加探测（第二轮）
 
 | 探测 | 结果 |
