@@ -2,6 +2,12 @@
 // 逆向自 libappcore.dylib (SimpleUploader 类)
 #import "upload/SimpleUploader.h"
 
+// 私有方法：按上传类型拼 URL 并构造 POST 请求（uploadFile:withType: 与
+// uploadData:withName:type: 共用，两处原为逐字同形的 3 行）
+@interface SimpleUploader ()
+- (NSMutableURLRequest*)requestForUploadType:(NSString*)type;
+@end
+
 @implementation SimpleUploader
 
 - (instancetype)initWithBaseURL:(NSURL*)baseURL {
@@ -71,9 +77,7 @@
 }
 
 - (void)uploadFile:(NSString*)filePath withType:(NSString*)type {
-    NSURL* url = [NSURL URLWithString:[NSString stringWithFormat:@"upload/%@", type]
-                          relativeToURL:_baseURL];
-    NSMutableURLRequest* req = [self requestWithURL:url];
+    NSMutableURLRequest* req = [self requestForUploadType:type];
 
     NSData* fileData = [NSData dataWithContentsOfFile:filePath];
     req.HTTPBody = fileData;
@@ -99,9 +103,7 @@
 }
 
 - (void)uploadData:(NSData*)data withName:(NSString*)name type:(NSString*)type {
-    NSURL* url = [NSURL URLWithString:[NSString stringWithFormat:@"upload/%@", type]
-                          relativeToURL:_baseURL];
-    NSMutableURLRequest* req = [self requestWithURL:url];
+    NSMutableURLRequest* req = [self requestForUploadType:type];
     req.HTTPBody = data;
 
     [[_session dataTaskWithRequest:req completionHandler:^(NSData* d,
@@ -109,6 +111,13 @@
                                                            NSError* e) {
         if (e) NSLog(@"Got error while sending data.");
     }] resume];
+}
+
+// 上传请求构造：按 type 拼 `upload/<type>`（相对 _baseURL）再走 requestWithURL:
+- (NSMutableURLRequest*)requestForUploadType:(NSString*)type {
+    NSURL* url = [NSURL URLWithString:[NSString stringWithFormat:@"upload/%@", type]
+                        relativeToURL:_baseURL];
+    return [self requestWithURL:url];
 }
 
 - (NSMutableURLRequest*)requestWithURL:(NSURL*)url {
