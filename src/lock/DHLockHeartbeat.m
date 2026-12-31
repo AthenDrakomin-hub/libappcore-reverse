@@ -52,6 +52,30 @@ static NSString* DHLockLoadDeviceIdFromKeychain(void) {
 @property (nonatomic, assign) BOOL started;
 @end
 
+// applyResponse: 为 @implementation 内私有方法，helper 前置声明（避免未声明方法告警）
+@interface DHLockHeartbeatDelegate (DHLockHeartbeatPrivate)
+- (void)applyResponse:(NSDictionary*)json;
+@end
+
+// ============================================================================
+// 心跳 POST 请求构造（sendHeartbeatWithCompletion / sendHeartbeatToURL:body:completion: 共用）
+// ============================================================================
+static NSMutableURLRequest* DHLockJSONPostRequest(NSURL* url, NSData* body) {
+    NSMutableURLRequest* req = [NSMutableURLRequest requestWithURL:url];
+    req.HTTPMethod = @"POST";
+    req.HTTPBody = body;
+    [req setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
+    return req;
+}
+
+// applyResponse → 决策 → 回调 尾段（主站 / 备用域名两条回调共用）
+static void DHLockApplyJSONAndComplete(DHLockHeartbeatDelegate* s, NSDictionary* json,
+                                       void (^completion)(DHLockDecision, NSDictionary*, NSError*)) {
+    [s applyResponse:json];
+    DHLockDecision d = s.blocking ? DHLockDecisionBlock : DHLockDecisionAllow;
+    if (completion) completion(d, json, nil);
+}
+
 @implementation DHLockHeartbeatDelegate
 
 + (instancetype)shared {
@@ -139,10 +163,7 @@ static NSString* DHLockLoadDeviceIdFromKeychain(void) {
         return;
     }
 
-    NSMutableURLRequest* req = [NSMutableURLRequest requestWithURL:self.apiURL];
-    req.HTTPMethod = @"POST";
-    req.HTTPBody = data;
-    [req setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
+    NSMutableURLRequest* req = DHLockJSONPostRequest(self.apiURL, data);
 
     __weak typeof(self) weakSelf = self;
     NSURLSessionDataTask* task =
@@ -166,9 +187,7 @@ static NSString* DHLockLoadDeviceIdFromKeychain(void) {
             if (completion) completion(DHLockDecisionUnknown, nil, err ?: [NSError errorWithDomain:@"dhlock" code:code userInfo:nil]);
             return;
         }
-        [s applyResponse:json];
-        DHLockDecision d = s.blocking ? DHLockDecisionBlock : DHLockDecisionAllow;
-        if (completion) completion(d, json, nil);
+        DHLockApplyJSONAndComplete(s, json, completion);
     }];
     [task resume];
 }
@@ -176,10 +195,7 @@ static NSString* DHLockLoadDeviceIdFromKeychain(void) {
 - (void)sendHeartbeatToURL:(NSURL*)url
                       body:(NSData*)data
                 completion:(void (^)(DHLockDecision, NSDictionary*, NSError*))completion {
-    NSMutableURLRequest* req = [NSMutableURLRequest requestWithURL:url];
-    req.HTTPMethod = @"POST";
-    req.HTTPBody = data;
-    [req setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
+    NSMutableURLRequest* req = DHLockJSONPostRequest(url, data);
 
     __weak typeof(self) weakSelf = self;
     NSURLSessionDataTask* task =
@@ -196,9 +212,7 @@ static NSString* DHLockLoadDeviceIdFromKeychain(void) {
             if (completion) completion(DHLockDecisionUnknown, nil, err);
             return;
         }
-        [s applyResponse:json];
-        DHLockDecision d = s.blocking ? DHLockDecisionBlock : DHLockDecisionAllow;
-        if (completion) completion(d, json, nil);
+        DHLockApplyJSONAndComplete(s, json, completion);
     }];
     [task resume];
 }

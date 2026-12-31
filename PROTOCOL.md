@@ -611,6 +611,12 @@
 > succeeded / prepare / max attach）优先于版本分支且行号 2393/2755/2400/2401/2391/2392/2398 各自不变；
 > `PhaseName(kSpringBoardRc)=="springboard-rc"`、`BlockName(kSbRcNotReady)=="sb-rc-not-ready"`）。判定结果逐字段不变，对外协议输出不变。
 
+> 第 72 轮（实现收口，不改协议输出）：`src/lock/DHLockHeartbeat.m` 两处 helper 收口。
+> ① 心跳 POST 请求构造：`sendHeartbeatWithCompletion:` 里的 `NSMutableURLRequest* req = [NSMutableURLRequest requestWithURL:self.apiURL]; req.HTTPMethod = @"POST"; req.HTTPBody = data; [req setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];` 与 `sendHeartbeatToURL:body:completion:` 里同形四行（仅 URL 表达式不同）→ 文件内 `static NSMutableURLRequest* DHLockJSONPostRequest(NSURL* url, NSData* body)`（置于私有 `@interface DHLockHeartbeatDelegate (DHLockHeartbeatPrivate)` 前置声明之后、`@implementation` 之前），两处调用改为 `DHLockJSONPostRequest(self.apiURL, data)` / `DHLockJSONPostRequest(url, data)`。
+> ② 回调尾段：两处逐字同形的 `[s applyResponse:json]; DHLockDecision d = s.blocking ? DHLockDecisionBlock : DHLockDecisionAllow; if (completion) completion(d, json, nil);` → `static void DHLockApplyJSONAndComplete(DHLockHeartbeatDelegate* s, NSDictionary* json, void (^completion)(DHLockDecision, NSDictionary*, NSError*))`，两处调用改为 `DHLockApplyJSONAndComplete(s, json, completion);`（主站回调的 `backupURL` 回退、`code != 200` 校验，备用回调的 `json` 类型校验均原样保留）。
+> 全文件 `[NSMutableURLRequest requestWithURL:` 计 1（helper 内）、`req.HTTPMethod = @"POST";` 计 1、`req.HTTPBody = body;` 计 1（`= data;` 计 0）、`[s applyResponse:json];` 计 1、`DHLockDecision d = s.blocking ? …` 计 1、`if (completion) completion(d, json, nil);` 计 1、`DHLockJSONPostRequest(` 计 3（1 定义 + 2 调用）、`DHLockApplyJSONAndComplete(` 计 3（1 定义 + 2 调用）；未动面：`[task resume];` 2、`__weak typeof(self) weakSelf = self;` 4、`dataTaskWithRequest:req` 2、`NSInteger code =` 1、`code != 200` 1、`@end` 3。
+> 新增 `tests/test_dhl_lock_heartbeat_helpers.py`（51 断言：两个 helper 形态 + 两处调用点在各自方法体内 + 原字面量清零 + 计数/位置序 `category 声明 < DHLockJSONPostRequest < DHLockApplyJSONAndComplete < @implementation` + 文本重建等价（helper1 体内把 `url`/`body` 换回 `self.apiURL`/`data` 与原始四行逐行相等，helper2 体内与原始三行逐行相等）+ git HEAD 对拍（HEAD 里原四行各 1 处、原三行 2 处，当前版本 0 处，HEAD 无 helper 名）；该文件为 Objective-C（UIKit/Security），Linux 不可编译，走源码静态对拍）。请求/响应报文、心跳端点（`swotzz.cn` / `nmksuz.cn`）与判定逻辑逐字节不变，对外协议输出不变。
+
 ### 1.4 数据传输
 
 ```
