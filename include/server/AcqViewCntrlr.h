@@ -23,6 +23,10 @@
 
 @property (nonatomic, assign) BOOL deviceExploited;
 @property (nonatomic, assign) int serverPort;
+// 第 22 轮：IOffsetProvider 19 个字段偏移里已解析（非 0）的项数，
+// 由 RefreshOffsetSummary 从 kernel::KernelStructAccessor::UsableFieldCount() 取回，
+// 在 status / version 输出里以 `offsets=<usable>/19` 暴露给训练端。
+@property (nonatomic, assign) NSInteger usableOffsetFields;
 
 // 视图加载
 - (void)viewDidLoad;
@@ -36,6 +40,9 @@
 // === 服务器命令处理 ===
 - (NSString*)ServerGetDeviceStatus;
 - (NSString*)ServerGetAgentVersion;
+// 第 22 轮：`offsets=<usable>/19` 偏移解析状态行（status / version 输出后缀）
+- (NSString*)ServerGetOffsetStatus;
+- (void)RefreshOffsetSummary;
 - (BOOL)ServerIsCmdSupported:(NSString*)cmd;
 - (void)ServerOnUnsupportedCmd:(NSString*)cmd;
 

@@ -1,0 +1,140 @@
+// status_offsets_test.cpp - 第 22 轮单测：AcqViewCntrlr 的 offsets=N/19 输出依赖的
+//   kernel::KernelStructAccessor::UsableFieldCount() / TotalFieldCount() 语义。
+//
+// 验证点：
+//   1. UsableFieldCount() 只读 offset_，不碰 memory_ —— IKernelMemory* 传 nullptr 仍能算出值
+//      （AcqViewCntrlr::RefreshOffsetSummary 就是 `KernelStructAccessor acc(nullptr, offsets.get())`）
+//   2. TotalFieldCount() 恒 19，与 IOffsetProvider 的 19 个偏移访问器一一对应
+//   3. 硬编码表（19 项全非 0）→ 19；RuntimeXpf 占位表（全 0）→ 0
+//   4. 部分解析（把 3 项抹 0）→ 16（逐项计数，不是「全有或全无」）
+//   5. 拼接串 `offsets=<usable>/19` 的格式化结果（与 AcqViewCntrlr::ServerGetOffsetStatus 一致）
+//   6. offsets == nullptr → 0（不崩）
+//
+// 可在 Linux 上编译运行（不需要 Darwin）：
+//   g++ -std=c++17 -O0 -Wall -Wextra -Iinclude tests/status_offsets_test.cpp \
+//       src/kernel/KernelStructAccessor.cpp src/kernel/XpfPatchfinder.cpp \
+//       src/kernel/UserOffsetStore.cpp src/kernel/VersionSupport.cpp \
+//       src/kernel/VersionedOffsetProvider.cpp -ldl -o .slb-scratch/status_offsets_test
+#include "kernel/IKernelMemory.h"
+#include "kernel/IOffsetProvider.h"
+#include "kernel/KernelStructAccessor.h"
+#include <cstdio>
+#include <cstring>
+#include <string>
+
+using namespace kernel;
+
+static int g_fails = 0;
+static int g_checks = 0;
+
+#define CHECK(cond)                                                            \
+    do {                                                                       \
+        g_checks++;                                                            \
+        if (!(cond)) {                                                         \
+            printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #cond);             \
+            g_fails++;                                                         \
+        }                                                                      \
+    } while (0)
+
+// 测试用偏移表：值为 iOS 15 硬编码表（与 OffsetProvideriOS15 一致）
+class TestOffsetProvider : public IOffsetProvider {
+public:
+    bool zero = false;              // 全 0（模拟 iOS 17/18/26 RuntimeXpf 未解析）
+    bool zero_task = false;         // 把 3 个 task 偏移单独抹 0（部分解析）
+    bool zero_ipc = false;          // 把 3 个 ipc_port 偏移单独抹 0
+    uint32_t f(uint32_t v) const { return zero ? 0 : v; }
+
+    uint32_t ProcProcRO() const override { return f(0x20); }
+    uint32_t ProcROUcred() const override { return f(0x10); }
+    uint32_t ProcROTask() const override { return f(0x18); }
+    uint32_t ProcPid() const override { return f(0x68); }
+    uint32_t ProcListNext() const override { return f(0x08); }
+    uint32_t UcredUID() const override { return f(0x18); }
+    uint32_t UcredRUID() const override { return f(0x1c); }
+    uint32_t UcredSVUID() const override { return f(0x20); }
+    uint32_t UcredGID() const override { return f(0x24); }
+    uint32_t UcredGroups() const override { return f(0x28); }
+    uint32_t LabelSandbox() const override { return f(0x78); }
+    uint32_t LabelAMFI() const override { return f(0x80); }
+    uint32_t TaskItkSpace() const override { return zero_task ? 0 : f(0x388); }
+    uint32_t TaskVMMap() const override { return zero_task ? 0 : f(0x28); }
+    uint32_t IpcPortKObject() const override { return zero_ipc ? 0 : f(0x48); }
+    uint32_t IpcPortRights() const override { return zero_ipc ? 0 : f(0x18); }
+    uint32_t IpcPortNSRequests() const override { return zero_ipc ? 0 : f(0x58); }
+    uint32_t VMMapHdr() const override { return f(0x10); }
+    uint32_t VMMapEntryLink() const override { return f(0x08); }
+    uint64_t KernelTextBase() const override { return 0; }
+    uint64_t Allproc() const override { return 0x90000; }
+    uint64_t KernelSlide() const override { return 0; }
+    int MajorVersion() const override { return 15; }
+    const char* VersionString() const override { return "iOS 15.x (test provider)"; }
+    bool RequiresRuntimeResolve() const override { return false; }
+};
+
+// 与 AcqViewCntrlr::ServerGetOffsetStatus 相同的格式化：offsets=<usable>/19
+static std::string OffsetStatusLine(int usable) {
+    char buf[64] = {0};
+    snprintf(buf, sizeof(buf), "offsets=%d/%d", usable, KernelStructAccessor::TotalFieldCount());
+    return std::string(buf);
+}
+
+int main() {
+    TestOffsetProvider off;
+
+    // ---- 1. TotalFieldCount() 恒 19 ----
+    CHECK(KernelStructAccessor::TotalFieldCount() == 19);
+
+    // ---- 2. km == nullptr（RefreshOffsetSummary 的用法）：UsableFieldCount 仍可用 ----
+    KernelStructAccessor accNoMem(nullptr, &off);
+    CHECK(accNoMem.Valid() == false);              // 没有内存 → 不是有效 accessor
+    CHECK(accNoMem.Memory() == nullptr);
+    CHECK(accNoMem.Offsets() == &off);
+    CHECK(accNoMem.UsableFieldCount() == 19);      // 只读 offset_ → 仍是 19
+    CHECK(OffsetStatusLine(accNoMem.UsableFieldCount()) == "offsets=19/19");
+
+    // ---- 3. 占位表（全 0）→ 0，拼接 offsets=0/19 ----
+    off.zero = true;
+    CHECK(accNoMem.UsableFieldCount() == 0);
+    CHECK(OffsetStatusLine(accNoMem.UsableFieldCount()) == "offsets=0/19");
+    off.zero = false;
+    CHECK(accNoMem.UsableFieldCount() == 19);
+
+    // ---- 4. 部分解析：task 2 项（ItkSpace/VMMap）抹 0 → 17；ipc_port 3 项抹 0 → 16；两组都抹 → 14 ----
+    off.zero_task = true;
+    CHECK(accNoMem.UsableFieldCount() == 17);
+    CHECK(OffsetStatusLine(accNoMem.UsableFieldCount()) == "offsets=17/19");
+    off.zero_task = false;
+    off.zero_ipc = true;
+    CHECK(accNoMem.UsableFieldCount() == 16);
+    CHECK(OffsetStatusLine(accNoMem.UsableFieldCount()) == "offsets=16/19");
+    off.zero_task = true;
+    CHECK(accNoMem.UsableFieldCount() == 14);
+    off.zero_task = false;
+    off.zero_ipc = false;
+    CHECK(accNoMem.UsableFieldCount() == 19);
+
+    // ---- 5. offsets == nullptr → 0（不崩）----
+    KernelStructAccessor accNoOff(nullptr, nullptr);
+    CHECK(accNoOff.UsableFieldCount() == 0);
+    CHECK(OffsetStatusLine(accNoOff.UsableFieldCount()) == "offsets=0/19");
+
+    // ---- 6. 同样的 counts 与 UsableFieldCount 无关内存；加一个非空 km 结果不变 ----
+    //      （用一个空实现的内存桩确认「memory_ 不参与计数」）
+    class NullMem : public IKernelMemory {
+    public:
+        ssize_t Read(uint64_t, void*, size_t) override { return -1; }
+        ssize_t Write(uint64_t, const void*, size_t) override { return -1; }
+        ssize_t ReadUnsafe(uint64_t, void*, size_t) override { return -1; }
+        ssize_t WriteUnsafe(uint64_t, const void*, size_t) override { return -1; }
+        bool CanRead(uint64_t) const override { return false; }
+        bool CanWrite(uint64_t) const override { return false; }
+    };
+    NullMem nm;
+    KernelStructAccessor accWithMem(&nm, &off);
+    CHECK(accWithMem.Valid() == true);
+    CHECK(accWithMem.UsableFieldCount() == 19);
+    CHECK(accWithMem.UsableFieldCount() == accNoMem.UsableFieldCount());
+
+    printf("[status_offsets_test] checks=%d fails=%d\n", g_checks, g_fails);
+    return g_fails == 0 ? 0 : 1;
+}

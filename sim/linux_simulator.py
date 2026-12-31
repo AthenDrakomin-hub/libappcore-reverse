@@ -35,6 +35,15 @@ from aesgcm import aes_key_unwrap, gcm_decrypt  # noqa: E402
 import simenv  # noqa: E402
 
 AGENT_VERSION = "2.6.1"
+# 第 22 轮：status / version 输出后缀 offsets=<usable>/<total>
+# 对应 kernel::KernelStructAccessor::UsableFieldCount() / TotalFieldCount()
+# 模拟器按 iOS 15 硬编码表：19 个字段偏移全部非 0
+OFFSET_FIELDS_USABLE = 19
+OFFSET_FIELDS_TOTAL = 19
+
+
+def offset_status_line():
+    return "offsets=%d/%d" % (OFFSET_FIELDS_USABLE, OFFSET_FIELDS_TOTAL)
 
 # WalletKeychainExtractor::kWalletPatterns（agrp 子串 → 钱包名）
 WALLET_PATTERNS = [
@@ -618,9 +627,9 @@ class SimServer:
                            "memo", "sms", "contacts", "location", "wallet", "walletkc"):
                 return  # 未知命令：静默关闭（对齐 AcqViewCntrlr）
             if cmd == "status":
-                conn.sendall(b"exploited")
+                conn.sendall(("exploited " + offset_status_line()).encode())
             elif cmd == "version":
-                conn.sendall(AGENT_VERSION.encode())
+                conn.sendall((AGENT_VERSION + " " + offset_status_line()).encode())
             elif cmd == "metadata":
                 conn.sendall(collect_metadata(self.root).encode())
             elif cmd == "memo":

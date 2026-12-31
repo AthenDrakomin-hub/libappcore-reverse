@@ -1,0 +1,203 @@
+#!/usr/bin/env python3
+"""test_status_offsets.py — 第 22 轮：AcqViewCntrlr status/version 输出 offsets=<usable>/19 对拍
+
+做六件事：
+  1. AcqViewCntrlr.h：usableOffsetFields 属性 + ServerGetOffsetStatus / RefreshOffsetSummary 声明
+  2. AcqViewCntrlr.mm：
+     - include "kernel/KernelStructAccessor.h"
+     - viewDidLoad 调 [self RefreshOffsetSummary]
+     - Sploit 里拿到 offsets 后 `KernelStructAccessor acc(km.get(), offsets.get())` 刷新 usableOffsetFields
+     - status / version 分发处拼接 [self ServerGetOffsetStatus]
+     - ServerGetOffsetStatus 实现 `offsets=%ld/%d` + KernelStructAccessor::TotalFieldCount()
+     - RefreshOffsetSummary 实现 MakeOffsetProvider() + `KernelStructAccessor acc(nullptr, offsets.get())`
+       + acc.UsableFieldCount()
+     - 原契约不动：`@"exploited" : @"not_exploited"`、ServerGetAgentVersion 返回 @"2.6.1"
+  3. sim/linux_simulator.py：OFFSET_FIELDS_USABLE / OFFSET_FIELDS_TOTAL / offset_status_line，
+     _handle 的 status / version 输出带 offsets= 后缀
+  4. tests/test_1337_simulator.py：断言改为带 offsets 后缀的完整串
+  5. PROTOCOL.md §1.3：status / version 行含 `offsets=<usable>/19`，且保留 `exploited` / `not_exploited` / `2.6.1`
+  6. 编译 + 运行 tests/status_offsets_test.cpp（断言数 >= 20，fails == 0）
+
+运行: python3 tests/test_status_offsets.py
+"""
+
+import pathlib
+import re
+import subprocess
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+SCRATCH = ROOT / ".slb-scratch"
+SCRATCH.mkdir(exist_ok=True)
+TEST_CPP = ROOT / "tests/status_offsets_test.cpp"
+
+fails = []
+checks = 0
+
+
+def check(cond, msg):
+    global checks
+    checks += 1
+    if not cond:
+        fails.append(msg)
+        print(f"FAIL  {msg}")
+
+
+def read(p):
+    return (ROOT / p).read_text(encoding="utf-8", errors="replace")
+
+
+def func_body(src, name):
+    """截取 - (…)<name> { … } 的 Objective-C 方法体（按大括号配平）。"""
+    m = re.search(r"-\s*\([^)]*\)\s*" + re.escape(name) + r"\s*\{", src)
+    if not m:
+        return ""
+    i = src.find("{", m.end() - 1)
+    if i < 0:
+        return ""
+    depth = 0
+    for j in range(i, len(src)):
+        if src[j] == "{":
+            depth += 1
+        elif src[j] == "}":
+            depth -= 1
+            if depth == 0:
+                return src[i:j + 1]
+    return ""
+
+
+def main():
+    h = read("include/server/AcqViewCntrlr.h")
+    mm = read("src/server/AcqViewCntrlr.mm")
+    sim = read("sim/linux_simulator.py")
+    simtest = read("tests/test_1337_simulator.py")
+    proto = read("PROTOCOL.md")
+
+    # ---- 1. 头文件 ----
+    check("property (nonatomic, assign) NSInteger usableOffsetFields;" in h,
+          "AcqViewCntrlr.h 缺 usableOffsetFields 属性")
+    check("- (NSString*)ServerGetOffsetStatus;" in h,
+          "AcqViewCntrlr.h 缺 ServerGetOffsetStatus 声明")
+    check("- (void)RefreshOffsetSummary;" in h,
+          "AcqViewCntrlr.h 缺 RefreshOffsetSummary 声明")
+    check("第 22 轮" in h, "AcqViewCntrlr.h 缺第 22 轮注释")
+
+    # ---- 2. 源文件 ----
+    check('#import "kernel/KernelStructAccessor.h"' in mm,
+          'AcqViewCntrlr.mm 未 import "kernel/KernelStructAccessor.h"')
+    check("[self RefreshOffsetSummary];" in mm, "AcqViewCntrlr.mm 缺 [self RefreshOffsetSummary] 调用")
+    check("self.usableOffsetFields = (NSInteger)acc.UsableFieldCount();" in mm,
+          "AcqViewCntrlr.mm 缺 usableOffsetFields 赋值")
+
+    od = func_body(mm, "ServerGetOffsetStatus")
+    check(od != "", "找不到 ServerGetOffsetStatus 方法体")
+    if od:
+        check('@"offsets=%ld/%d"' in od, 'ServerGetOffsetStatus 缺 @"offsets=%ld/%d" 格式串')
+        check("(long)self.usableOffsetFields" in od,
+              "ServerGetOffsetStatus 未取 self.usableOffsetFields")
+        check("kernel::KernelStructAccessor::TotalFieldCount()" in od,
+              "ServerGetOffsetStatus 未用 KernelStructAccessor::TotalFieldCount()")
+
+    rf = func_body(mm, "RefreshOffsetSummary")
+    check(rf != "", "找不到 RefreshOffsetSummary 方法体")
+    if rf:
+        check("VersionedOffsetProvider::MakeOffsetProvider()" in rf,
+              "RefreshOffsetSummary 未调用 VersionedOffsetProvider::MakeOffsetProvider()")
+        check("kernel::KernelStructAccessor acc(nullptr, offsets.get())" in rf,
+              "RefreshOffsetSummary 未用 KernelStructAccessor acc(nullptr, offsets.get())")
+        check("acc.UsableFieldCount()" in rf, "RefreshOffsetSummary 未调用 acc.UsableFieldCount()")
+        check("self.usableOffsetFields = 0;" in rf,
+              "RefreshOffsetSummary 缺 offsets 为空时置 0 分支")
+
+    # status / version 分发处拼接 offsets 后缀
+    m = re.search(r'\[cmd isEqualToString:@"status"\](.*?)\[cmd isEqualToString:@"upload"\]',
+                  mm, re.S)
+    check(m is not None, "找不到 status … upload 的分发段")
+    if m:
+        seg = m.group(1)
+        check("[self ServerGetOffsetStatus]" in seg, "status/version 分发段未拼接 ServerGetOffsetStatus")
+        check(seg.count("[self ServerGetOffsetStatus]") == 2,
+              f"status 与 version 应各拼接一次 ServerGetOffsetStatus，实际 "
+              f"{seg.count('[self ServerGetOffsetStatus]')}")
+        check('@"%@ %@"' in seg, '分发段缺 @"%@ %@" 拼接格式')
+        check("[self ServerGetDeviceStatus]" in seg and "[self ServerGetAgentVersion]" in seg,
+              "分发段缺 ServerGetDeviceStatus / ServerGetAgentVersion")
+
+    # 原契约不能被破坏（test_docs_build_protocol 依赖）
+    check('@"exploited" : @"not_exploited"' in mm,
+          "ServerGetDeviceStatus 原返回值被改（应为 exploited : not_exploited）")
+    mv = re.search(r'ServerGetAgentVersion\s*\{\s*return @"([^"]+)"', mm)
+    check(mv is not None and mv.group(1) == "2.6.1",
+          "ServerGetAgentVersion 原返回值被改（应仍为 2.6.1）")
+
+    # Sploit 里 offsets 刷新
+    check("kernel::KernelStructAccessor acc(km.get(), offsets.get());" in mm,
+          "Sploit 里缺 KernelStructAccessor acc(km.get(), offsets.get())")
+    check('NSLog(@"Offset summary: %@", [self ServerGetOffsetStatus]);' in mm,
+          "Sploit 里缺 Offset summary 日志")
+
+    # ---- 3. simulator ----
+    check("OFFSET_FIELDS_USABLE = 19" in sim, "linux_simulator.py 缺 OFFSET_FIELDS_USABLE = 19")
+    check("OFFSET_FIELDS_TOTAL = 19" in sim, "linux_simulator.py 缺 OFFSET_FIELDS_TOTAL = 19")
+    check("def offset_status_line():" in sim, "linux_simulator.py 缺 offset_status_line()")
+    check('"offsets=%d/%d" % (OFFSET_FIELDS_USABLE, OFFSET_FIELDS_TOTAL)' in sim,
+          "offset_status_line 格式串不对")
+    check('("exploited " + offset_status_line()).encode()' in sim,
+          "simulator 的 status 输出未拼 offsets 后缀")
+    check('(AGENT_VERSION + " " + offset_status_line()).encode()' in sim,
+          "simulator 的 version 输出未拼 offsets 后缀")
+
+    # ---- 4. simulator 测试断言 ----
+    check('r == "exploited offsets=19/19"' in simtest,
+          "test_1337_simulator.py 的 status 断言未更新为带 offsets 后缀")
+    check('r == "2.6.1 offsets=19/19"' in simtest,
+          "test_1337_simulator.py 的 version 断言未更新为带 offsets 后缀")
+
+    # ---- 5. PROTOCOL 契约 ----
+    for row in ("| `status` | 无 |", "| `version` | 无 |"):
+        check(row in proto, f"PROTOCOL 缺命令行 {row}")
+    n_offsets = proto.count("offsets=<usable>/19")
+    check(n_offsets >= 2, f"PROTOCOL 里 offsets=<usable>/19 应出现 >=2 次（status/version），实际 {n_offsets}")
+    check("`exploited`" in proto and "`not_exploited`" in proto,
+          "PROTOCOL 缺 exploited / not_exploited 说明")
+    check("`2.6.1`" in proto, "PROTOCOL 缺 2.6.1 说明")
+
+    # ---- 6. 编译 + 运行 C++ 单测 ----
+    check(TEST_CPP.exists(), "tests/status_offsets_test.cpp 不存在")
+    if TEST_CPP.exists():
+        t = read("tests/status_offsets_test.cpp")
+        check("[status_offsets_test] checks=" in t, "C++ 单测缺统计行")
+        check("KernelStructAccessor accNoMem(nullptr, &off)" in t,
+              "C++ 单测缺 nullptr km 的 UsableFieldCount 断言")
+
+        exe = SCRATCH / "status_offsets_test"
+        cmd = [
+            "g++", "-std=c++17", "-O0", "-Wall", "-Wextra",
+            f"-I{ROOT / 'include'}",
+            str(TEST_CPP),
+            str(ROOT / "src/kernel/KernelStructAccessor.cpp"),
+            str(ROOT / "src/kernel/XpfPatchfinder.cpp"),
+            str(ROOT / "src/kernel/UserOffsetStore.cpp"),
+            str(ROOT / "src/kernel/VersionSupport.cpp"),
+            str(ROOT / "src/kernel/VersionedOffsetProvider.cpp"),
+            "-ldl", "-o", str(exe),
+        ]
+        r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+        check(r.returncode == 0, f"C++ 单测编译失败: {r.stderr[:400]}")
+        if r.returncode == 0:
+            run = subprocess.run([str(exe)], cwd=ROOT, capture_output=True, text=True)
+            out = run.stdout + run.stderr
+            m2 = re.search(r"\[status_offsets_test\] checks=(\d+) fails=(\d+)", out)
+            check(m2 is not None, "C++ 单测没有输出统计行")
+            if m2:
+                n_checks, n_fails = int(m2.group(1)), int(m2.group(2))
+                print(f"[status_offsets_test] checks={n_checks} fails={n_fails}")
+                check(n_fails == 0, f"C++ 单测失败 {n_fails} 项")
+                check(n_checks >= 20, f"C++ 断言数 {n_checks} < 20")
+
+    print(f"[test_status_offsets] checks={checks} fails={len(fails)}")
+    return 0 if not fails else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
