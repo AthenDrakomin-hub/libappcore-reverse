@@ -1,9 +1,15 @@
 // IDataWriter.cpp - 数据写入器实现
 #include "common/IDataWriter.h"
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+
+// 第 99 轮：FileDataWriter / MemoryWriter 的 Write 前置判定收口（已关闭或空缓冲即拒绝）。
+static bool iw_writable(bool closed, const void* buf) {
+    return !closed && buf != nullptr;
+}
 
 // ============================================================================
 // FileDataWriter 实现
@@ -25,7 +31,7 @@ FileDataWriter::~FileDataWriter() {
 }
 
 ssize_t FileDataWriter::Write(const void* buf, size_t len) {
-    if (closed_ || fd_ < 0 || !buf) return -1;
+    if (!iw_writable(closed_, buf) || fd_ < 0) return -1;
     return write(fd_, buf, len);
 }
 
@@ -65,7 +71,7 @@ MemoryWriter::~MemoryWriter() {
 }
 
 ssize_t MemoryWriter::Write(const void* buf, size_t len) {
-    if (closed_ || !buf) return -1;
+    if (!iw_writable(closed_, buf)) return -1;
 
     // 扩容
     if (size_ + len > capacity_) {

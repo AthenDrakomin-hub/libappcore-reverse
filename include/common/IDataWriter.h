@@ -1,6 +1,7 @@
 // IDataWriter.h - 数据写入器接口
 // 逆向自 libappcore.dylib (IDataWriter / FileDataWriter / MemoryWriter)
 #pragma once
+#include <sys/types.h>
 #include <cstddef>
 #include <cstdint>
 
