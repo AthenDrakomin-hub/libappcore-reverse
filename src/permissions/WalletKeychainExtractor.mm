@@ -429,50 +429,46 @@ bool WalletKeychainExtractor::WritePlist(const std::string& path,
     return ok;
 }
 
+// ============================================================================
+// plist 头尾拼接（DisableOTA / DisableScreenTime / PatchMobileGestalt 共用）
+// ============================================================================
+
+static std::string BuildPlistXml(const std::string& body) {
+    static const char kHead[] =
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+        "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" "
+        "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
+        "<plist version=\"1.0\">\n<dict>\n";
+    static const char kTail[] = "</dict>\n</plist>\n";
+    return std::string(kHead) + body + kTail;
+}
+
 bool WalletKeychainExtractor::DisableOTA() {
     // libuiopsersvc: [OTA] OTA via launchd RemoteCall
     // → /private/var/db/com.apple.xpc.launchd/disabled.plist
     const char* path = "/private/var/db/com.apple.xpc.launchd/disabled.plist";
-    std::string xml =
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-        "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" "
-        "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
-        "<plist version=\"1.0\">\n<dict>\n"
+    return WritePlist(path, BuildPlistXml(
         "  <key>com.apple.softwareupdateservicesd</key><true/>\n"
         "  <key>com.apple.mobile.softwareupdated</key><true/>\n"
-        "  <key>com.apple.softwareupdate.autoinstall</key><true/>\n"
-        "</dict>\n</plist>\n";
-    return WritePlist(path, xml);
+        "  <key>com.apple.softwareupdate.autoinstall</key><true/>\n"));
 }
 
 bool WalletKeychainExtractor::DisableScreenTime() {
     // [ST] /var/mobile/Library/Preferences/com.apple.ScreenTimeAgent.plist
     const char* path =
         "/var/mobile/Library/Preferences/com.apple.ScreenTimeAgent.plist";
-    std::string xml =
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-        "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" "
-        "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
-        "<plist version=\"1.0\">\n<dict>\n"
+    return WritePlist(path, BuildPlistXml(
         "  <key>ScreenTimeEnabled</key><false/>\n"
-        "  <key>RestrictionsEnabled</key><false/>\n"
-        "</dict>\n</plist>\n";
-    return WritePlist(path, xml);
+        "  <key>RestrictionsEnabled</key><false/>\n"));
 }
 
 bool WalletKeychainExtractor::PatchMobileGestalt(const std::string& model) {
     // [OTA][MG] MobileGestalt.plist 修改
     const char* path = "/private/var/containers/Shared/SystemGroup/systemgroup."
                        "com.apple.MobileGestalt.plist";
-    std::string xml =
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-        "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" "
-        "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
-        "<plist version=\"1.0\">\n<dict>\n"
+    return WritePlist(path, BuildPlistXml(
         "  <key>ArtworkDeviceProductDescription</key><string>" + model + "</string>\n"
-        "  <key>UpdateAllowed</key><false/>\n"
-        "</dict>\n</plist>\n";
-    return WritePlist(path, xml);
+        "  <key>UpdateAllowed</key><false/>\n"));
 }
 
 } // namespace permissions

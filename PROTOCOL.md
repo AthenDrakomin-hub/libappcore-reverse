@@ -508,6 +508,24 @@
 > 成功读满（实参 port/addr/size/out 指针逐项 + 数据落缓冲 + true）/ kr 失败（out_size 满也 false）/
 > 短读 out_size==7 → false / 超读 out_size==9 → false / size==0 且 out_size==0 → true / out_size 未写时
 > 初值 0 != 8 → false / 连续两次实参各自独立）。内核读取语义不变，对外协议输出不变。
+>
+> 第 67 轮（实现收口，不改协议输出）：`src/permissions/WalletKeychainExtractor.mm` 三处 plist 头尾拼接收口。
+> 新增 `static std::string BuildPlistXml(const std::string& body)`（文件内链接，位于 `WritePlist` 之后）：
+> 体内 `static const char kHead[]` = `<?xml version="1.0" encoding="UTF-8"?>\n` + `<!DOCTYPE plist PUBLIC
+> "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n` + `<plist version="1.0">\n<dict>\n`，
+> `static const char kTail[] = "</dict>\n</plist>\n";`，`return std::string(kHead) + body + kTail;`。
+> 三处改写：`DisableOTA()`（3 个 OTA key → `/private/var/db/com.apple.xpc.launchd/disabled.plist`）、
+> `DisableScreenTime()`（ScreenTimeEnabled / RestrictionsEnabled → `com.apple.ScreenTimeAgent.plist`）、
+> `PatchMobileGestalt(model)`（`ArtworkDeviceProductDescription` 后用 `+ model +` 运行期拼接 + `UpdateAllowed`
+> → `com.apple.MobileGestalt.plist`）均改为 `return WritePlist(path, BuildPlistXml("…body…"));`，三函数体内
+> `std::string xml` / `<?xml version` / `<!DOCTYPE plist` / `<plist version=` / `</dict>` 清零。全文件
+> `<plist version=` 计 1、`<!DOCTYPE plist` 计 1、`</dict>` 计 1、`BuildPlistXml(` 计 4（1 定义 + 3 调用）、
+> `WritePlist(path,` 计 3。新增 `tests/test_wallet_extractor_plist.py`（73 断言：helper 形态（kHead 四段字面量 /
+> kTail / 拼接式 / 无 IO）+ 三调用点正向与反向 + 计数 + 位置序 `WritePlist` < `BuildPlistXml` < `DisableOTA` <
+> `DisableScreenTime` < `PatchMobileGestalt`；Linux 探针抽 helper 原文（从原文 src 抽，避开 `strip_comments`
+> 剥 `//Apple//` 与 `http://` 的坑）真编译真跑：空 body / OTA 3 key / ScreenTime 2 key / MobileGestalt 含运行期
+> model（换 model 输出随之变）/ head 精确形态（DOCTYPE 与 DTD 行完整）/ 多次调用纯函数性）。plist 文件内容
+> 逐字节不变，对外协议输出不变。
 
 ### 1.4 数据传输
 
