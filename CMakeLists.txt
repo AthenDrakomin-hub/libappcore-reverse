@@ -21,6 +21,7 @@ set(SOURCES
     src/kernel/UserOffsetStore.cpp         # 第 13 轮：lara.offset.%s 用户持久化偏移（NSUserDefaults / CFPreferences）
     src/kernel/CustomRWRealDeviceKernelMemory.cpp
     src/permissions/KernelUcredStealer.cpp
+    src/permissions/SecuritydFirstPath.cpp  # 第 15 轮：iOS 17/18 securityd-first 拷贝路径阶段判定
     src/permissions/MacDirtyCowPatcher.cpp
     src/acquisition/FilesystemServer.cpp
     src/acquisition/KeychainServer.cpp

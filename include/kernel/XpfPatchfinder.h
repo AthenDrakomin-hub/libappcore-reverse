@@ -13,6 +13,7 @@
 //   "only supported offset for iOS 15.0 - 26.0.x"），全部偏移由本库在运行时从 kernelcache 解出。
 #pragma once
 #include <cstdint>
+#include <cstddef>
 
 namespace kernel {
 
@@ -70,6 +71,15 @@ public:
 
     // 14 个全局符号 / 结构尺寸项名（与 XpfGlobalField 同序）
     static const char* const* GlobalItemNames(int* count);
+
+    // 第 15 轮：lara.kernelcache_path（样本 libuiopsersvc:1304）—— 用户保存的 kernelcache 路径
+    //   裸键（不带 lara.offset. 前缀），值按字符串存于 UserOffsetStore；
+    //   读不到返回 false
+    static bool StoredKernelPath(char* out, size_t out_size);
+
+    // Load() → 读 lara.kernelcache_path → StartWithKernelPath(路径)
+    //   任何一步失败返回 false（未设路径 / libxpf 未加载 / start 失败）
+    bool StartWithStoredKernelPath();
 
 private:
     XpfPatchfinder() = default;

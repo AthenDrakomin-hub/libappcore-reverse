@@ -3,6 +3,7 @@
 #pragma once
 #include "../kernel/IKernelMemory.h"
 #include "../kernel/IOffsetProvider.h"
+#include "permissions/SecuritydFirstPath.h"
 
 namespace permissions {
 
@@ -39,6 +40,11 @@ public:
 
     // 当前设备适用的路径（CurrentVersionString() → BehaviorForVersion）
     static const char* PreferredPathForCurrentDevice();
+
+    // 第 15 轮：iOS 17/18 securityd-first 拷贝路径的阶段判定（SecuritydFirstPath）
+    //   能走到 ucred patch 说明内核读写已建立 → 以 exploit_ready=true 的初始状态判定
+    //   返回 plan.next / plan.block / plan.reason / plan.evidence_line
+    static SecuritydCopyPlan CopyPlanForVersion(const char* ios_version);
 
 private:
     // 修改 UID/GID 为 0

@@ -72,6 +72,33 @@ public:
     // 写入全部「has_* 为 true」的键，返回写入个数
     static int SaveLaraGlobals(const LaraGlobals& in);
 
+    // ---- 字符串键（样本 libuiopsersvc :1304 lara.kernelcache_path）----------
+    //   lara.kernelcache_path 的值是路径字符串（不是数值），单独一套读写；
+    //   非 Darwin 仍是 key=value 文本行，Darwin 走 CFPreferences（CFString）。
+    static bool LoadStringRaw(const char* full_key, char* out, size_t out_size);
+    static bool SaveStringRaw(const char* full_key, const char* value);
+    static bool RemoveStringRaw(const char* full_key);
+
+    // ---- 其余 lara.* / 样本偏移键（:1307-1311）-------------------------------
+    // 样本里这 4 个键没有 lara. 前缀，原样使用：
+    //   t1sz_boot        （:1307，与 lara.t1sz_boot 并存：裸键=本次运行解析值，lara.=用户覆盖）
+    //   smr_base         （:1309）
+    //   sizeof_ipc_entry （:1310）
+    //   pac_mask         （:1311）
+    struct ExtraGlobals {
+        uint64_t t1sz_boot = 0;         // t1sz_boot
+        uint64_t smr_base = 0;          // smr_base
+        uint64_t sizeof_ipc_entry = 0;  // sizeof_ipc_entry
+        uint64_t pac_mask = 0;          // pac_mask
+        bool has_t1sz_boot = false;
+        bool has_smr_base = false;
+        bool has_sizeof_ipc_entry = false;
+        bool has_pac_mask = false;
+    };
+    static const char* const* ExtraGlobalNames(int* count);   // 4 个
+    static int LoadExtraGlobals(ExtraGlobals* out);           // 返回命中数
+    static int SaveExtraGlobals(const ExtraGlobals& in);      // 只写 has_* 为 true 的
+
     // ---- 非 Darwin 平台的落地实现（供 Linux 单测用）----
     // 设为 nullptr 关闭文件存储（默认）；Darwin 上走 CFPreferences（NSUserDefaults）
     static void SetFilePathForTesting(const char* path);

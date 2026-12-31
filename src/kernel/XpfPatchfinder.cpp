@@ -4,6 +4,7 @@
 //       所有调用都做了空指针保护，dlopen 失败时退化为「未加载」状态。
 #include "kernel/XpfPatchfinder.h"
 #include "kernel/VersionSupport.h"
+#include "kernel/UserOffsetStore.h"
 #include <dlfcn.h>
 #include <cstdio>
 #include <cstring>
@@ -268,6 +269,27 @@ const char* const* XpfPatchfinder::ItemPrefixes(int* count) {
 const char* const* XpfPatchfinder::GlobalItemNames(int* count) {
     if (count) *count = (int)kXpfGlobalCount;
     return kGlobalItemNames;
+}
+
+// ----------------------------------------------------------------------------
+// 第 15 轮：lara.kernelcache_path（样本 libuiopsersvc:1304 "lara.kernelcache_path"）
+//   样本在 lara.* 一组里把 kernelcache 的路径保存为字符串（不是数值），
+//   这里从 UserOffsetStore 裸键读回，交给 _xpf_start_with_kernel_path()。
+// ----------------------------------------------------------------------------
+bool XpfPatchfinder::StoredKernelPath(char* out, size_t out_size) {
+    return UserOffsetStore::LoadStringRaw("lara.kernelcache_path", out, out_size);
+}
+
+bool XpfPatchfinder::StartWithStoredKernelPath() {
+    // 先确保 libxpf 已 dlopen（失败时 Load 打日志并返回 false，后续 Start 也会因 !handle_ 返回）
+    Load();
+    char path[512] = {0};
+    if (!StoredKernelPath(path, sizeof(path)) || !path[0]) {
+        printf("[-] XpfPatchfinder: lara.kernelcache_path not set\n");
+        return false;
+    }
+    printf("[*] XpfPatchfinder: lara.kernelcache_path = %s\n", path);
+    return StartWithKernelPath(path);
 }
 
 } // namespace kernel

@@ -252,6 +252,45 @@ int main() {
         CHECK(p->ProcPid() == 0);
     }
 
+    // ========================================================================
+    // 5. lara.kernelcache_path（第 15 轮）—— XpfPatchfinder::StoredKernelPath
+    // ========================================================================
+    {
+        const char* TMP3 = ".slb-scratch/xpf_kcpath_test.txt";
+        remove(TMP3);
+        UserOffsetStore::SetFilePathForTesting(TMP3);
+
+        char kc[512] = {0};
+        CHECK(!XpfPatchfinder::StoredKernelPath(kc, sizeof(kc)));
+        CHECK(!XpfPatchfinder::StoredKernelPath(nullptr, 0));
+
+        const char* KC = "/private/var/mobile/kcache/kernelcache";
+        CHECK(UserOffsetStore::SaveStringRaw("lara.kernelcache_path", KC));
+        memset(kc, 0, sizeof(kc));
+        CHECK(XpfPatchfinder::StoredKernelPath(kc, sizeof(kc)));
+        CHECK(strcmp(kc, KC) == 0);
+
+        // 未 dlopen libxpf（Linux 无该 dylib）→ StartWithStoredKernelPath 必须在
+        // 「已设路径」时仍安全返回 false，不崩
+        CHECK(!XpfPatchfinder::Shared().StartWithStoredKernelPath());
+
+        // 未设路径时也是 false
+        CHECK(UserOffsetStore::RemoveStringRaw("lara.kernelcache_path"));
+        CHECK(!XpfPatchfinder::Shared().StartWithStoredKernelPath());
+
+        // 参数保护：out=nullptr / out_size=0 → 只判存在（键在 = true，键不在 = false）
+        CHECK(UserOffsetStore::SaveStringRaw("lara.kernelcache_path", KC));
+        CHECK(XpfPatchfinder::StoredKernelPath(nullptr, 0) == true);
+        CHECK(UserOffsetStore::RemoveStringRaw("lara.kernelcache_path"));
+        CHECK(XpfPatchfinder::StoredKernelPath(nullptr, 0) == false);
+        CHECK(UserOffsetStore::SaveStringRaw("lara.kernelcache_path", KC));
+        char tiny[4] = {0};
+        CHECK(XpfPatchfinder::StoredKernelPath(tiny, sizeof(tiny)));  // 截断但命中
+
+        remove(TMP3);
+        UserOffsetStore::SetFilePathForTesting(nullptr);
+    }
+
     printf("[xpf_useroffset_test] checks=%d fails=%d\n", g_checks, g_fails);
     return g_fails == 0 ? 0 : 1;
 }

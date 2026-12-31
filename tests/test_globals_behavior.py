@@ -169,6 +169,7 @@ def main():
         "src/kernel/XpfPatchfinder.cpp",
         "src/kernel/UserOffsetStore.cpp",
         "src/kernel/VersionSupport.cpp",
+        "src/permissions/SecuritydFirstPath.cpp",
         "src/permissions/KernelUcredStealer.cpp",
         "-ldl", "-o", str(exe.relative_to(ROOT)),
     ]

