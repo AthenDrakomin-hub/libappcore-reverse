@@ -147,6 +147,37 @@ def resolve_hardware(profile=None):
     """第 34 轮：profile → metadata 的 hardware（缺省 "15" → "D54pAP"）。"""
     return resolve_device_profile(profile)[1]
 
+
+# 第 37 轮：metadata 的 udid / serial 也跟着 --profile 的主版本走
+#   取值 = (udid, serial)；udid 为 8-16 hex（Apple 新式 UDID 形态），
+#   serial 为 12 位字母数字；默认档 "15" 保留原恒定值（兼容既有断言）
+UDID_SERIAL_TABLE = {
+    "11": ("00008020-0011A2B3C4D5E6F7", "F2LXK0AB11A1"),
+    "12": ("00008101-0012A2B3C4D5E6F8", "F2LXK0AB12A2"),
+    "13": ("00008101-0013A2B3C4D5E6F9", "F2LXK0AB13A3"),
+    "14": ("00008101-0014A2B3C4D5E6FA", "F2LXK0AB14A4"),
+    "15": ("00008101-001A2B3C4D5E6F70", "F2LZX0ABCDEF"),   # 默认档
+    "16": ("00008103-0016A2B3C4D5E6FB", "F2LXK0AB16A6"),
+    "17": ("00008110-0017A2B3C4D5E6FC", "F2LXK0AB17A7"),
+    "18": ("00008120-0018A2B3C4D5E6FD", "F2LXK0AB18A8"),
+    "26": ("00008130-0026A2B3C4D5E6FE", "F2LXK0AB26A9"),
+}
+
+
+def resolve_udid_serial(profile=None):
+    """第 37 轮：profile → (udid, serial)。"""
+    return UDID_SERIAL_TABLE[resolve_offset_profile(profile)]
+
+
+def resolve_udid(profile=None):
+    """第 37 轮：profile → metadata 的 udid（缺省 "15" → "00008101-001A2B3C4D5E6F70"）。"""
+    return resolve_udid_serial(profile)[0]
+
+
+def resolve_serial(profile=None):
+    """第 37 轮：profile → metadata 的 serial（缺省 "15" → "F2LZX0ABCDEF"）。"""
+    return resolve_udid_serial(profile)[1]
+
 # WalletKeychainExtractor::kWalletPatterns（agrp 子串 → 钱包名）
 WALLET_PATTERNS = [
     ("im.token", "imToken"), ("imtoken", "imToken"), ("tokenpocket", "TokenPocket"),
@@ -488,13 +519,14 @@ def collect_keychain_xml(root):
 def collect_metadata(root, profile=None):
     os_version, os_build = resolve_os_profile(profile)
     product, hardware = resolve_device_profile(profile)
+    udid, serial = resolve_udid_serial(profile)
     return json.dumps({
         "product": product,
         "hardware": hardware,
         "os_version": os_version,
         "os_build": os_build,
-        "udid": "00008101-001A2B3C4D5E6F70",
-        "serial": "F2LZX0ABCDEF",
+        "udid": udid,
+        "serial": serial,
         "device_name": "iPhone",
         "locale": "zh_CN",
         "timezone": "Asia/Riyadh",

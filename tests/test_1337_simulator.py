@@ -249,6 +249,45 @@ def main():
               and json.loads(_L.collect_metadata(root, "17.4")).get("hardware") == "D73AP",
               _L.collect_metadata(root, "17.4")[:80])
 
+        # ---- 第 37 轮：metadata 的 udid / serial 也跟着 --profile 的主版本走 ----
+        check("profile.ud15", _L.resolve_udid_serial(None) == ("00008101-001A2B3C4D5E6F70", "F2LZX0ABCDEF")
+              and _L.resolve_udid(None) == "00008101-001A2B3C4D5E6F70"
+              and _L.resolve_serial(None) == "F2LZX0ABCDEF",
+              "%s/%s" % (_L.resolve_udid(None), _L.resolve_serial(None)))
+        check("profile.ud17", _L.resolve_udid_serial("17.4") == ("00008110-0017A2B3C4D5E6FC", "F2LXK0AB17A7")
+              and _L.resolve_udid_serial("iOS 17") == ("00008110-0017A2B3C4D5E6FC", "F2LXK0AB17A7"),
+              "%s/%s" % (_L.resolve_udid("17.4"), _L.resolve_serial("17.4")))
+        check("profile.ud18", _L.resolve_udid("18.2") == "00008120-0018A2B3C4D5E6FD"
+              and _L.resolve_serial("18.2") == "F2LXK0AB18A8",
+              "%s/%s" % (_L.resolve_udid("18.2"), _L.resolve_serial("18.2")))
+        check("profile.ud26", _L.resolve_udid("26") == "00008130-0026A2B3C4D5E6FE"
+              and _L.resolve_serial("26.1") == "F2LXK0AB26A9",
+              "%s/%s" % (_L.resolve_udid("26"), _L.resolve_serial("26")))
+        check("profile.ud_unknown", _L.resolve_udid_serial("99.1") == ("00008101-001A2B3C4D5E6F70", "F2LZX0ABCDEF")
+              and _L.resolve_udid_serial("") == ("00008101-001A2B3C4D5E6F70", "F2LZX0ABCDEF"),
+              str(_L.resolve_udid_serial("99.1")))
+        check("profile.ud_table", len(_L.UDID_SERIAL_TABLE) == 9
+              and set(_L.UDID_SERIAL_TABLE) == set(_L.OS_VERSION_TABLE)
+              and set(_L.UDID_SERIAL_TABLE) == set(_L.DEVICE_PROFILE_TABLE),
+              "keys=%s" % sorted(_L.UDID_SERIAL_TABLE))
+        check("profile.ud_all_shape", all(
+            len(v[0]) == 25 and v[0][8] == "-" and len(v[1]) == 12
+            and all(c in "0123456789ABCDEF-" for c in v[0])
+            for v in _L.UDID_SERIAL_TABLE.values()),
+            str(sorted(_L.UDID_SERIAL_TABLE.values())))
+        check("profile.ud_all_unique", len({v[0] for v in _L.UDID_SERIAL_TABLE.values()}) == 9
+              and len({v[1] for v in _L.UDID_SERIAL_TABLE.values()}) == 9,
+              "udid=%d serial=%d" % (len({v[0] for v in _L.UDID_SERIAL_TABLE.values()}),
+                                     len({v[1] for v in _L.UDID_SERIAL_TABLE.values()})))
+        _m17 = json.loads(_L.collect_metadata(root, "17.4"))
+        check("profile.meta_ud17", _m17.get("udid") == "00008110-0017A2B3C4D5E6FC"
+              and _m17.get("serial") == "F2LXK0AB17A7",
+              "%s/%s" % (_m17.get("udid"), _m17.get("serial")))
+        _m15 = json.loads(_L.collect_metadata(root))
+        check("profile.meta_ud15", _m15.get("udid") == "00008101-001A2B3C4D5E6F70"
+              and _m15.get("serial") == "F2LZX0ABCDEF",
+              "%s/%s" % (_m15.get("udid"), _m15.get("serial")))
+
         # 端到端：另起一个 --profile 17.4 的 serve，status / version 应走 RuntimeXpf 档
         port2 = free_port()
         proc2 = subprocess.Popen([sys.executable, SIM, "serve", "--root", root, "--port", str(port2),
@@ -268,6 +307,9 @@ def main():
                 check("profile17.device", m2.get("product") == "iPhone15,2"
                       and m2.get("hardware") == "D73AP",
                       "product=%s hardware=%s" % (m2.get("product"), m2.get("hardware")))
+                check("profile17.udid", m2.get("udid") == "00008110-0017A2B3C4D5E6FC"
+                      and m2.get("serial") == "F2LXK0AB17A7",
+                      "udid=%s serial=%s" % (m2.get("udid"), m2.get("serial")))
             else:
                 check("profile17.status", False, "simulator(profile=17.4) not listening")
         finally:

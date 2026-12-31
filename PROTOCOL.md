@@ -91,6 +91,14 @@
 > `16` → `iPhone14,2` / `D63AP`；`17` → `iPhone15,2` / `D73AP`；`18` → `iPhone15,4` / `D37AP`；
 > `26` → `iPhone16,1` / `D83AP`；11–14 各一条（见 `DEVICE_PROFILE_TABLE`）；未知主版本同 `offsets` 表回落 `15` 档。
 > 注：默认档 `hardware` 原为 `D74AP`（api.appledb.dev 显示属 `iPhone15,3` iPhone 14 Pro Max），本轮按 iPhone13,4 的 board 校正为 `D54pAP`。
+>
+> 第 37 轮：`metadata` 的 udid / serial 也按同一 `--profile` 主版本取值（`resolve_udid_serial` →
+> `UDID_SERIAL_TABLE`，每项 `(udid, serial)`）：缺省 / `15` → `00008101-001A2B3C4D5E6F70` / `F2LZX0ABCDEF`
+> （保留原恒定值，兼容既有断言）；`17` → `00008110-0017A2B3C4D5E6FC` / `F2LXK0AB17A7`；
+> `18` → `00008120-0018A2B3C4D5E6FD` / `F2LXK0AB18A8`；`26` → `00008130-0026A2B3C4D5E6FE` / `F2LXK0AB26A9`；
+> 11–14 / 16 各一条（见 `UDID_SERIAL_TABLE`）；未知主版本同 `offsets` 表回落 `15` 档。
+> `udid` 形态为 `8-16` 位大写 hex（`00008101-001A2B3C4D5E6F70`），`serial` 为 12 位字母数字；9 档互不重复。
+> 另提供 `resolve_udid(profile)` / `resolve_serial(profile)` 两个单值取值函数。
 
 ### 1.4 数据传输
 

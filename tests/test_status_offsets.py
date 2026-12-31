@@ -326,6 +326,37 @@ def main():
     check("SampleGroupResolvedCount" in read("tests/status_offsets_test.cpp"),
           "status_offsets_test.cpp 缺 SampleGroupResolvedCount 断言（第 36 轮）")
 
+    # ---- 3f. 第 37 轮：metadata 的 udid / serial 跟着 --profile 走 ----
+    check("UDID_SERIAL_TABLE = {" in sim, "linux_simulator.py 缺 UDID_SERIAL_TABLE（第 37 轮）")
+    check('"15": ("00008101-001A2B3C4D5E6F70", "F2LZX0ABCDEF"),' in sim,
+          "UDID_SERIAL_TABLE 缺默认档 15（应保留原恒定 udid/serial）")
+    check('"17": ("00008110-0017A2B3C4D5E6FC", "F2LXK0AB17A7"),' in sim,
+          "UDID_SERIAL_TABLE 缺 17 档")
+    check('"26": ("00008130-0026A2B3C4D5E6FE", "F2LXK0AB26A9"),' in sim,
+          "UDID_SERIAL_TABLE 缺 26 档")
+    check("def resolve_udid_serial(profile=None):" in sim, "缺 resolve_udid_serial")
+    check("def resolve_udid(profile=None):" in sim, "缺 resolve_udid")
+    check("def resolve_serial(profile=None):" in sim, "缺 resolve_serial")
+    check("return UDID_SERIAL_TABLE[resolve_offset_profile(profile)]" in sim,
+          "resolve_udid_serial 未走 resolve_offset_profile 归一")
+    check("udid, serial = resolve_udid_serial(profile)" in sim,
+          "collect_metadata 未走 resolve_udid_serial")
+    check('"udid": "00008101-001A2B3C4D5E6F70",' not in sim,
+          "collect_metadata 仍残留恒定的 udid 字面量（第 37 轮应走表）")
+    check('"serial": "F2LZX0ABCDEF",' not in sim,
+          "collect_metadata 仍残留恒定的 serial 字面量（第 37 轮应走表）")
+    check('"udid": udid,' in sim and '"serial": serial,' in sim,
+          "collect_metadata 的 udid/serial 未取表变量")
+    check("UDID_SERIAL_TABLE" in simtest and "resolve_udid" in simtest,
+          "test_1337_simulator.py 缺 UDID_SERIAL_TABLE / resolve_udid 表驱动断言（第 37 轮）")
+    check('check("profile.ud17"' in simtest, "test_1337_simulator.py 缺 profile.ud17 断言")
+    check('check("profile.ud_all_shape"' in simtest,
+          "test_1337_simulator.py 缺 udid/serial 形态断言（第 37 轮）")
+    check('check("profile17.udid"' in simtest,
+          "test_1337_simulator.py 缺 profile17.udid 端到端断言（第 37 轮）")
+    check("udid / serial" in proto and "UDID_SERIAL_TABLE" in proto,
+          "PROTOCOL 缺第 37 轮 udid/serial 随 --profile 的说明")
+
     # PROTOCOL §1.3 取值对照
     check("iOS 主版本" in proto and "17 / 18 / 26" in proto,
           "PROTOCOL 缺 iOS 主版本 → 三段取值对照表")
