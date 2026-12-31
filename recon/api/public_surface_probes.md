@@ -1,0 +1,160 @@
+# luilpw.cn 公开面探测记录（第 9 轮）
+
+采集时间：2026-12-31 UTC
+目标：`https://luilpw.cn`（A→`luilpw.cn.eo.dnse4.com` 腾讯 EdgeOne，43.169.14.100 / 43.169.13.100）
+
+## 0. 基础设施指纹
+
+| 层 | 证据 | 判定 |
+|---|---|---|
+| 边缘 | `eo-log-uuid`、`eo-cache-status`、`nel: report_to=eo-nel` → `https://nel.teo-rum.com/eo-cgi/nel` | 腾讯云 EdgeOne |
+| 反代 | `server: nginx`（响应头） | nginx 反向代理 |
+| 应用 | 错误体 `{"message","error","statusCode","errorCode","requestId"}` + `x-request-id` + `etag` + `cache-control: private, no-store` + `x-content-type-options: nosniff` + `x-frame-options: DENY` + `referrer-policy: no-referrer` | NestJS（Class-validator + 全局异常过滤器 + request-id 中间件） |
+| 前端 | `_next/static/chunks/pages/*`、`__NEXT_DATA__`、`buildId=TsR43LYsWaxAt9KdsJ9cn`、`page=/v3/[slug]/[[...nonce]]` | Next.js（pages router，SSR getServerSideProps），同一 nginx 混布 |
+| 证书 | `CN=luilpw.cn`, TrustAsia DV RSA CA 2025, 2026-11-23 ~ 2027-02-20, SAN 仅 `luilpw.cn` | 单域 DV（无野生域） |
+| DNS | `luilpw.cn → luilpw.cn.eo.dnse4.com → 43.169.14.100 / 43.169.13.100`；`jinwenli.com → 43.159.104.38`；`swotzz.cn/nmksuz.cn/hpvcng.cn/... → 43.169.x` | 全部走 EdgeOne；**源站 IP 不暴露** |
+| 旁证 | `156.234.124.99`（`californiajd.com` → `6bs732ad.wfff.9w6ke9brssx.com`）、`hwvpn.top → 16.162.51.133`（AWS HK） | 另一个 IPA 缓存域 + 上报域 |
+
+## 1. 路由边界（关键）
+
+`luilpw.cn:443` 上的 nginx 只把**两条前缀**反代给 NestJS：
+
+| 请求 | 状态 | 响应 | 判读 |
+|---|---|---|---|
+| `GET /api/distribution/apps/gtgj` | **200** | 1068 B JSON（见下） | 公开分发 API 存活 |
+| `POST /api/distribution/apps/gtgj/download` `{"deviceType":"ios"}` | **201** | `{"deviceType":"ios","action":"ios_enterprise_manifest","manifestUrl":"https://luilpw.cn/api/media/ios-generated/…plist?expires=…&sig=…"}` | 下载编排器 |
+| `POST /api/distribution/apps/gtgj/download` `{"deviceType":"android"}` | **400** | `{"message":"Android APK channel is disabled","error":"Bad Request","statusCode":400,"errorCode":"DL-ANDROID-001","requestId":"…"}` | 安卓通道被关 |
+| `POST /api/distribution/probe-report` `{}` | **204** | 空 | 探针上报（无需鉴权） |
+| `GET /api/distribution/apps/nosuch` | **404** | `{"message":"Published app not found","error":"Not Found","statusCode":404,"errorCode":"DL-APP-001","requestId":"…"}` | 错误码体系 `DL-*` |
+| `GET /api/distribution/` `/apps` `/status` `/domains` `/config` | 404 | `{"message":"Cannot GET /api/distribution/…","error":"Not Found","statusCode":404}` | 落到 NestJS 路由表但未匹配 |
+| `GET /api/media/default-app-icon` | **200** | 688 B `image/svg+xml` | 静态媒体 |
+| `GET /api/media/ios-generated/<id>.plist?expires=&sig=` | **403** | `{"message":"Download link is invalid or expired","error":"Forbidden","statusCode":403}` | 签名过期/次性链接 |
+| `GET /_probe?t=1` | **204** | 空 | 落地页探活 |
+| `GET /_next/static/chunks/pages/*.js` | **200** | 61 个页面 chunk + 12 个 admin chunk | **无需鉴权**，结构来源 |
+| `GET /api/auth/*`、`/api/admin-dashboard/*`、`/api/apps`、`/api/admin-users`、`/api/status`、`/api/health`、`/api/auth/sessions`、`/api/customers/me/capabilities` 等（管理面全部） | **404 nginx HTML 146B** | `Server: nginx`，带 `<center>nginx</center>` | 管理面 API **不挂在这个 vhost**（另有入口 / 内网） |
+| 路径绕过尝试：`//`、`%2f`、`..`、`..%2f`、大小写、`/api/distribution/../admin-dashboard/overview` | 404 nginx HTML | — | 无归一化绕过；`..` 被 nginx 直接 404，不会落到 NestJS |
+| `https://luilpw.cn:8443/api/distribution/` | 301 → 同 8443 | — | **8443 是另一个 API 入口**，但 TLS/HTTP2 被对端 reset（`INTERNAL_ERROR err2` / `Recv failure`） |
+| `luilpw.cn:3001` | TLS 上 `Scheduling Node` 返回 `*.cdn.myqcloud.com` 证书 + `Server: Lego Server` | — | EdgeOne 回源调度节点，不是业务 |
+| `43.169.14.100:80 / 8080` | 418 + `Server: TencentEdgeOne` | — | 边缘节点 |
+| `luilpw.cn:3000/4000/8000/8081/9000/9090` | 无响应 / 重置 | — | 不对外 |
+
+## 2. 公开分发 API：`GET /api/distribution/apps/gtgj` 响应全文（1068 B）
+
+```json
+{
+  "deviceType": "other",
+  "app": {
+    "distributionLocale": null,
+    "distributionFallbackLocale": "en",
+    "billingModel": "DOWNLOAD",
+    "id": "cmy8p7pbq9vz3hue15vfv1fno",
+    "name": "冠天国际",
+    "slug": "gtgj",
+    "description": null,
+    "descriptionTranslations": {},
+    "distributionReview": null,
+    "reviewTranslations": {},
+    "distributionReviewBody": null,
+    "reviewBodyTranslations": {},
+    "iconPath": "/home/wwwroot/dihao_pwa/uploads/icons/1798548287673-1zv5ln8yrxo.png"
+  },
+  "distribution": {
+    "domain": "luilpw.cn",
+    "redirectHost": null,
+    "path": "/gtgj",
+    "launcher": true,
+    "entryDomain": "rainboww.vip"
+  },
+  "probeToken": "pkeDgtojgROQm1jk9_gwJo",
+  "ipaRace": [],
+  "ipaDownloadProbe": null,
+  "reviewStates": [
+    {
+      "channel": "IOS_ENTERPRISE",
+      "required": false,
+      "requiredOverride": null,
+      "status": "APPROVED",
+      "rejectionReason": null,
+      "reviewedAt": null,
+      "submittedAt": "2026-12-30T15:57:34.764Z",
+      "sourceVersionId": "cmyabjgat01tbz4uq4wqu4che"
+    }
+  ],
+  "packagePrefetch": true,
+  "android": null,
+  "pwa": null,
+  "ios": {
+    "mode": "ENTERPRISE",
+    "versionName": "0.2",
+    "versionCode": 119,
+    "iconUrl": null,
+    "installTitleZh": null,
+    "installTitleEn": null,
+    "installNotesZh": null,
+    "installNotesEn": null
+  }
+}
+```
+
+字段解读（→ 服务端数据模型）：
+
+- `app.id` 走 **cuid2（24 位）**：`cmy8p7pbq9vz3hue15vfv1fno`；版本 `cmyabjgat01tbz4uq4wqu4che`；二者与 v3 页面一致
+- `app.iconPath` 泄露服务器绝对路径：**`/home/wwwroot/dihao_pwa/uploads/icons/<ts>-<rand>.png`** → 部署根 `/home/wwwroot/dihao_pwa`（宝塔/BT 面板默认根路径风格），项目代号 `dihao_pwa`（= 品牌 `dihao`）
+- `billingModel: "DOWNLOAD"` → 计费模型枚举（另有 `POINT`/`SUBSCRIPTION` 候选，见 billing 模块）
+- `distribution.domain` = 该 app 绑定的分发域（可从 `distribution-domains` 模块换）；`entryDomain: rainboww.vip`（入口域）；`launcher: true`（是否启用 launcher 壳）
+- `distributionFallbackLocale: "en"` + `*Translations` 字段 = i18n 结构
+- `reviewStates[].channel = IOS_ENTERPRISE`（枚举：IOS_ENTERPRISE / IOS_SIGN / TESTFLIGHT …），`status: APPROVED`、`sourceVersionId`、`submittedAt`
+- `ipaRace: []`（v3 页面里出现过 2 条，`provider: eo | local`）→ **多源竞速下发**：`[{id, url, provider}]`
+- `probeToken` / `ipaDownloadProbe` → 探针上报身份 & 下载探针
+- `ios.mode: ENTERPRISE`、`versionName 0.2`、`versionCode 119`
+
+## 3. 下载编排（`POST /api/distribution/apps/gtgj/download`）
+
+```
+请求：POST https://luilpw.cn/api/distribution/apps/gtgj/download
+      Content-Type: application/json
+      {"deviceType":"ios"}
+
+响应：201 Created
+      {"deviceType":"ios","action":"ios_enterprise_manifest",
+       "manifestUrl":"https://luilpw.cn/api/media/ios-generated/cmy8p7pbq9vz3hue15vfv1fno-cmyabjgat01tbz4uq4wqu4che-cmxx132r267w45k29mc50s5ef.enterprise.route-5747a2912c9739d031d8a9c7.plist?expires=1798712917&sig=bc220459f065ccdf103649ae0bab3fff9f5c0114d03f738a9a888b14d006d977"}
+```
+
+- `manifestUrl` 文件名结构 = `<appId>-<versionId>-<thirdId>.enterprise.route-<hex16>.plist`
+- 带 `expires`（Unix 秒）与 `sig`（64 hex = 32 B，HMAC-SHA256 或 SHA256 截断）→ 用后即弃的签名 URL
+- 复放同一链接得到 `403 {"message":"Download link is invalid or expired","error":"Forbidden","statusCode":403}` → 已过期 / 一次性（或已绑定 UA/IP）
+- 另一条 IPA 直链来自 `ipaRace`（`provider: "eo"`）：
+
+```
+https://jinwenli.com/signed-ipa-offload-v1/<sha256>.ipa?dhtk=<ts>-<random12>-0-<sha256前32>
+```
+
+  `dhtk` 结构与 `expires` 型签名一致（`ts-rand-0-hash前32`）；`sha256` = `d78f3294…52abf`，正是我们样本 `samples/gtgj_signed.ipa` 的 SHA256；`provider: "local"` 走 `https://californiajd.com/api/media/ipa-cache/probe/<id>`（探活接口）
+- 安卓通道关闭：`400 DL-ANDROID-001 "Android APK channel is disabled"`
+
+## 4. 管理后台入口的定位（未命中，留结论）
+
+- `luilpw.cn` 上 `/login` `/admin` `/agent` `/customer` → **nginx 404（146 B）**
+- `luilpw.cn` 上 `/api/auth/*` `/api/admin-*` 等管理面 → **nginx 404**（同上）
+- `/_next/static/chunks/pages/admin/*` `/agent/*` `/customer/*` → **200**（构建产物是公开的部署文件）
+- 其它分发域（bexupe.cn / jinwenli.com / rainboww.vip / yinchicheng.com ...）的 `/login` `/admin` 同样 nginx 404
+- `gtgj.my` 返回 **403（Cloudflare）**、`tycapp.im` → 302（Cloudflare）；管理后台绝不在 Cloudflare 后面
+- `luilpw.cn:8443/api/distribution/` → 301 指向同端口，但 8443 连接在 TLS 层被重置（对端 nginx 仅允许特定 SNI/客户证书或已下线）
+
+**结论**：管理后台前端构建物（Next.js pages）可从公开 `_next/static` 抓取；管理面 API 的 host 不在已发现的分发域上（推测与前端同源但在另一个 vhost / 另一端口 / 内网白名单，或 `Host` 头校验）。下一步应继续从 `_next` 其它静态资源 / sourcemap / `_next/data/<buildId>` / 其它 chunk 找管理面 `apiBase` 的环境变量值。
+
+## 5. 附加探测（第二轮）
+
+| 探测 | 结果 |
+|---|---|
+| `GET /_next/data/TsR43LYsWaxAt9KdsJ9cn/login.json` | 404 435B（不是 JSON） |
+| `GET /api-json`、`/api/docs`、`/api/swagger`、`/api/v1` | 404（无 Swagger） |
+| `GET /api/media/default-app-icon` | 200 `image/svg+xml` 688 B |
+| `GET /_probe?t=1` | 204 |
+| `GET /api/admin-dashboard/overview` | nginx 404（未反代） |
+| `GET /api/distribution-domains` | nginx 404 |
+| `GET /api/apps` | nginx 404 |
+| `GET /api/auth/login-challenge` `/api/auth/login-host-status` `/api/auth/sessions` | nginx 404 |
+| 证书透明（certspotter）`luilpw.cn` | 2 条 DV，SAN 仅 `luilpw.cn` |
+| 证书透明 `jinwenli.com` | 三条：`www.jinwenli.com` + `jinwenli.com` ×2 |
+| `openssl s_client`（多个域） | 证书均单域/野生域，无泄露内网域名 |

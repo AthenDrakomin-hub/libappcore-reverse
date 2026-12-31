@@ -1,0 +1,1079 @@
+{
+ "generated_at": "2026-12-31",
+ "source": "Next.js page chunks (_next/static/chunks/pages/*.js) from https://luilpw.cn",
+ "backend_style": "NestJS (x-request-id, etag, {message,error,statusCode,errorCode})",
+ "api_prefix": "/api",
+ "roles": {
+  "public": [
+   "",
+   "[slug]",
+   "_dihao-ipad_[slug]_[locale]",
+   "_dihao-qr_[slug]_[locale]",
+   "_qr_[slug]_[locale]",
+   "apk_[slug]",
+   "app",
+   "app_speedtest",
+   "direct_[slug]",
+   "enterprise-share",
+   "index",
+   "login",
+   "mdm_[slug]",
+   "p_[slug]",
+   "v3_[slug]",
+   "w_[slug]"
+  ],
+  "admin": [
+   "admin",
+   "admin_apps"
+  ],
+  "agent": [
+   "agent",
+   "agent_apps"
+  ],
+  "customer": [
+   "customer",
+   "customer_apps"
+  ]
+ },
+ "summary": {
+  "unique_endpoints": 146,
+  "modules": 22
+ },
+ "modules": {
+  "admin": [
+   {
+    "method": "GET",
+    "path": "/admin/enterprise-scheduled-resign/progress",
+    "query": null,
+    "fields": []
+   }
+  ],
+  "admin-dashboard": [
+   {
+    "method": "POST",
+    "path": "/admin-dashboard/cleanup/",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "GET",
+    "path": "/admin-dashboard/distribution-diagnostics/",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "GET",
+    "path": "/admin-dashboard/download-rankings",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "DELETE",
+    "path": "/admin-dashboard/inactive-apps",
+    "query": "days=",
+    "fields": []
+   },
+   {
+    "method": "POST",
+    "path": "/admin-dashboard/login-hosts/",
+    "query": null,
+    "fields": [
+     "status"
+    ]
+   },
+   {
+    "method": "POST",
+    "path": "/admin-dashboard/overview",
+    "query": null,
+    "fields": []
+   }
+  ],
+  "admin-users": [
+   {
+    "method": "POST",
+    "path": "/admin-users",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "DELETE",
+    "path": "/admin-users/",
+    "query": null,
+    "fields": []
+   }
+  ],
+  "agents": [
+   {
+    "method": "GET",
+    "path": "/agents",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "DELETE",
+    "path": "/agents/",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "GET",
+    "path": "/agents/",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "PATCH",
+    "path": "/agents/",
+    "query": null,
+    "fields": [
+     "enabled"
+    ]
+   },
+   {
+    "method": "POST",
+    "path": "/agents/",
+    "query": null,
+    "fields": [
+     "amountInCents"
+    ]
+   },
+   {
+    "method": "GET",
+    "path": "/agents/me/app-minimum-permission",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "GET",
+    "path": "/agents/me/customer-list-context",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "GET",
+    "path": "/agents/me/customers/",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "PATCH",
+    "path": "/agents/me/customers/",
+    "query": null,
+    "fields": [
+     "billingModel",
+     "channel",
+     "renewalCycle",
+     "renewalPriceInCents",
+     "rules"
+    ]
+   },
+   {
+    "method": "POST",
+    "path": "/agents/me/customers/",
+    "query": null,
+    "fields": [
+     "amountInCents"
+    ]
+   },
+   {
+    "method": "GET",
+    "path": "/agents/me/overview",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "GET",
+    "path": "/agents/me/usage",
+    "query": null,
+    "fields": []
+   }
+  ],
+  "app-reviews": [
+   {
+    "method": "GET",
+    "path": "/app-reviews",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "PATCH",
+    "path": "/app-reviews/apps/",
+    "query": null,
+    "fields": [
+     "null",
+     "requiredOverride"
+    ]
+   },
+   {
+    "method": "POST",
+    "path": "/app-reviews/apps/",
+    "query": null,
+    "fields": [
+     "decision",
+     "reason"
+    ]
+   }
+  ],
+  "apps": [
+   {
+    "method": "DELETE",
+    "path": "/apps/",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "GET",
+    "path": "/apps/",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "PATCH",
+    "path": "/apps/",
+    "query": null,
+    "fields": [
+     "isActive"
+    ]
+   },
+   {
+    "method": "POST",
+    "path": "/apps/",
+    "query": null,
+    "fields": [
+     "domainId",
+     "e",
+     "expectedExpiresAt",
+     "iosPwaUrl"
+    ]
+   },
+   {
+    "method": "GET",
+    "path": "/apps/trash",
+    "query": null,
+    "fields": []
+   }
+  ],
+  "audit-logs": [
+   {
+    "method": "GET",
+    "path": "/audit-logs",
+    "query": "",
+    "fields": []
+   },
+   {
+    "method": "GET",
+    "path": "/audit-logs/",
+    "query": null,
+    "fields": []
+   }
+  ],
+  "auth": [
+   {
+    "method": "DELETE",
+    "path": "/auth/admin-sessions",
+    "query": "",
+    "fields": []
+   },
+   {
+    "method": "POST",
+    "path": "/auth/change-password",
+    "query": null,
+    "fields": [
+     "currentPassword",
+     "nextPassword"
+    ]
+   },
+   {
+    "method": "GET",
+    "path": "/auth/disabled-accounts",
+    "query": "",
+    "fields": []
+   },
+   {
+    "method": "POST",
+    "path": "/auth/disabled-accounts/",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "POST",
+    "path": "/auth/impersonation/customers/",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "POST",
+    "path": "/auth/impersonation/exchange",
+    "query": null,
+    "fields": [
+     "code"
+    ]
+   },
+   {
+    "method": "POST",
+    "path": "/auth/login",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "GET",
+    "path": "/auth/login-challenge",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "GET",
+    "path": "/auth/login-host-status",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "GET",
+    "path": "/auth/login-locks",
+    "query": "",
+    "fields": []
+   },
+   {
+    "method": "DELETE",
+    "path": "/auth/login-locks/",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "POST",
+    "path": "/auth/logout-others",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "POST",
+    "path": "/auth/sessions",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "POST",
+    "path": "/auth/sessions/revoke-user/",
+    "query": null,
+    "fields": []
+   }
+  ],
+  "aws-cloudfront": [
+   {
+    "method": "GET",
+    "path": "/aws-cloudfront",
+    "query": null,
+    "fields": []
+   }
+  ],
+  "billing": [
+   {
+    "method": "GET",
+    "path": "/billing/admin/customers/",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "PATCH",
+    "path": "/billing/admin/customers/",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "POST",
+    "path": "/billing/admin/customers/",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "GET",
+    "path": "/billing/admin/overview",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "GET",
+    "path": "/billing/usage",
+    "query": null,
+    "fields": []
+   }
+  ],
+  "certificate-check-logs": [
+   {
+    "method": "GET",
+    "path": "/certificate-check-logs",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "POST",
+    "path": "/certificate-check-logs/run",
+    "query": null,
+    "fields": [
+     "kind"
+    ]
+   },
+   {
+    "method": "GET",
+    "path": "/certificate-check-logs/telegram-bot",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "PATCH",
+    "path": "/certificate-check-logs/telegram-bot",
+    "query": null,
+    "fields": [
+     "enabled"
+    ]
+   }
+  ],
+  "customers": [
+   {
+    "method": "GET",
+    "path": "/customers",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "POST",
+    "path": "/customers",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "DELETE",
+    "path": "/customers/",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "GET",
+    "path": "/customers/",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "PATCH",
+    "path": "/customers/",
+    "query": null,
+    "fields": [
+     "isActive",
+     "loginId",
+     "note",
+     "userName"
+    ]
+   },
+   {
+    "method": "POST",
+    "path": "/customers/",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "DELETE",
+    "path": "/customers/me/capabilities",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "GET",
+    "path": "/customers/me/capabilities",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "GET",
+    "path": "/customers/me/ios-signing-compression",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "PATCH",
+    "path": "/customers/me/ios-signing-compression",
+    "query": null,
+    "fields": [
+     "null",
+     "override"
+    ]
+   }
+  ],
+  "distribution-domains": [
+   {
+    "method": "GET",
+    "path": "/distribution-domains",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "GET",
+    "path": "/distribution-domains/",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "PATCH",
+    "path": "/distribution-domains/",
+    "query": null,
+    "fields": [
+     "enabled",
+     "isActive"
+    ]
+   },
+   {
+    "method": "POST",
+    "path": "/distribution-domains/",
+    "query": null,
+    "fields": [
+     "order"
+    ]
+   },
+   {
+    "method": "GET",
+    "path": "/distribution-domains/admin-directory",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "GET",
+    "path": "/distribution-domains/admin-search",
+    "query": "",
+    "fields": []
+   },
+   {
+    "method": "POST",
+    "path": "/distribution-domains/bulk-delete",
+    "query": null,
+    "fields": [
+     "ids"
+    ]
+   },
+   {
+    "method": "POST",
+    "path": "/distribution-domains/bulk-update",
+    "query": null,
+    "fields": [
+     "ids"
+    ]
+   },
+   {
+    "method": "GET",
+    "path": "/distribution-domains/eo-jobs",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "POST",
+    "path": "/distribution-domains/eo-jobs/confirm",
+    "query": null,
+    "fields": [
+     "fingerprint",
+     "host",
+     "icpConfirmed",
+     "selectedPlanId"
+    ]
+   },
+   {
+    "method": "POST",
+    "path": "/distribution-domains/eo-jobs/retry",
+    "query": null,
+    "fields": [
+     "host",
+     "id"
+    ]
+   },
+   {
+    "method": "GET",
+    "path": "/distribution-domains/ipa-download-domain",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "PATCH",
+    "path": "/distribution-domains/ipa-download-domain",
+    "query": null,
+    "fields": [
+     "host"
+    ]
+   },
+   {
+    "method": "POST",
+    "path": "/distribution-domains/ipa-download-domain/delete",
+    "query": null,
+    "fields": [
+     "host"
+    ]
+   },
+   {
+    "method": "PATCH",
+    "path": "/distribution-domains/ipa-download-domain/note",
+    "query": null,
+    "fields": [
+     "host",
+     "note"
+    ]
+   },
+   {
+    "method": "PATCH",
+    "path": "/distribution-domains/ipa-download-domain/status",
+    "query": null,
+    "fields": [
+     "enabled",
+     "host"
+    ]
+   },
+   {
+    "method": "POST",
+    "path": "/distribution-domains/ipa-download-domain/to-distribution",
+    "query": null,
+    "fields": [
+     "host"
+    ]
+   },
+   {
+    "method": "POST",
+    "path": "/distribution-domains/onboarding/apply",
+    "query": null,
+    "fields": [
+     "a",
+     "items",
+     "overrides",
+     "request",
+     "snapshot"
+    ]
+   },
+   {
+    "method": "POST",
+    "path": "/distribution-domains/onboarding/confirm-purchase",
+    "query": null,
+    "fields": [
+     "host",
+     "quoteId"
+    ]
+   },
+   {
+    "method": "POST",
+    "path": "/distribution-domains/onboarding/detect",
+    "query": null,
+    "fields": [
+     "requests"
+    ]
+   },
+   {
+    "method": "GET",
+    "path": "/distribution-domains/onboarding/status",
+    "query": "hosts=",
+    "fields": []
+   },
+   {
+    "method": "GET",
+    "path": "/distribution-domains/onboarding/tasks",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "GET",
+    "path": "/distribution-domains/probe-alerts",
+    "query": "minRate=0.3&minSamples=20",
+    "fields": []
+   },
+   {
+    "method": "GET",
+    "path": "/distribution-domains/tencent-management",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "POST",
+    "path": "/distribution-domains/tencent-management/check",
+    "query": null,
+    "fields": [
+     "ids"
+    ]
+   }
+  ],
+  "ios-enterprise-certificates": [
+   {
+    "method": "GET",
+    "path": "/ios-enterprise-certificates",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "POST",
+    "path": "/ios-enterprise-certificates",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "DELETE",
+    "path": "/ios-enterprise-certificates/",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "GET",
+    "path": "/ios-enterprise-certificates/",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "PATCH",
+    "path": "/ios-enterprise-certificates/",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "POST",
+    "path": "/ios-enterprise-certificates/",
+    "query": null,
+    "fields": []
+   }
+  ],
+  "ios-lock": [
+   {
+    "method": "GET",
+    "path": "/ios-lock/admin/activations",
+    "query": "",
+    "fields": []
+   },
+   {
+    "method": "GET",
+    "path": "/ios-lock/admin/heartbeat-issues",
+    "query": null,
+    "fields": []
+   }
+  ],
+  "ios-signing": [
+   {
+    "method": "POST",
+    "path": "/ios-signing/managed-certificates",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "DELETE",
+    "path": "/ios-signing/managed-certificates/",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "GET",
+    "path": "/ios-signing/managed-certificates/",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "PATCH",
+    "path": "/ios-signing/managed-certificates/",
+    "query": null,
+    "fields": [
+     "isActive"
+    ]
+   },
+   {
+    "method": "POST",
+    "path": "/ios-signing/managed-certificates/",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "GET",
+    "path": "/ios-signing/managed-certificates/overview",
+    "query": null,
+    "fields": []
+   }
+  ],
+  "mdm": [
+   {
+    "method": "GET",
+    "path": "/mdm/push-certificate",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "POST",
+    "path": "/mdm/push-certificate",
+    "query": null,
+    "fields": []
+   }
+  ],
+  "platform-settings": [
+   {
+    "method": "GET",
+    "path": "/platform-settings/customer-maintenance",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "PATCH",
+    "path": "/platform-settings/customer-maintenance",
+    "query": null,
+    "fields": [
+     "enabled"
+    ]
+   },
+   {
+    "method": "GET",
+    "path": "/platform-settings/distribution-cache",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "PATCH",
+    "path": "/platform-settings/distribution-cache",
+    "query": null,
+    "fields": [
+     "enabled"
+    ]
+   },
+   {
+    "method": "POST",
+    "path": "/platform-settings/distribution-cache/clear",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "GET",
+    "path": "/platform-settings/eo-cache",
+    "query": null,
+    "fields": [
+     "enabled"
+    ]
+   },
+   {
+    "method": "PATCH",
+    "path": "/platform-settings/eo-cache",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "GET",
+    "path": "/platform-settings/portal-content",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "PATCH",
+    "path": "/platform-settings/portal-content",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "POST",
+    "path": "/platform-settings/portal-content",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "GET",
+    "path": "/platform-settings/runtime",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "PATCH",
+    "path": "/platform-settings/runtime",
+    "query": null,
+    "fields": [
+     "eoUploadAccelerationEnabled",
+     "ossDownloadAccelerated",
+     "ossDownloadEnabled",
+     "ossEnabled"
+    ]
+   },
+   {
+    "method": "POST",
+    "path": "/platform-settings/telegram-test",
+    "query": null,
+    "fields": []
+   }
+  ],
+  "security": [
+   {
+    "method": "POST",
+    "path": "/security/credential-permissions",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "POST",
+    "path": "/security/credential-permissions/repair",
+    "query": null,
+    "fields": []
+   }
+  ],
+  "telegram-broadcasts": [
+   {
+    "method": "GET",
+    "path": "/telegram-broadcasts",
+    "query": "page=",
+    "fields": []
+   },
+   {
+    "method": "POST",
+    "path": "/telegram-broadcasts",
+    "query": null,
+    "fields": [
+     "requestId"
+    ]
+   },
+   {
+    "method": "GET",
+    "path": "/telegram-broadcasts/",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "POST",
+    "path": "/telegram-broadcasts/",
+    "query": null,
+    "fields": [
+     "targetId"
+    ]
+   },
+   {
+    "method": "GET",
+    "path": "/telegram-broadcasts/recipients",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "POST",
+    "path": "/telegram-broadcasts/test",
+    "query": null,
+    "fields": [
+     "content"
+    ]
+   },
+   {
+    "method": "PUT",
+    "path": "/telegram-broadcasts/test-chat",
+    "query": null,
+    "fields": [
+     "code"
+    ]
+   }
+  ],
+  "testflight": [
+   {
+    "method": "GET",
+    "path": "/testflight/accounts",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "POST",
+    "path": "/testflight/accounts",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "PATCH",
+    "path": "/testflight/accounts/",
+    "query": null,
+    "fields": [
+     "password"
+    ]
+   },
+   {
+    "method": "POST",
+    "path": "/testflight/accounts/",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "GET",
+    "path": "/testflight/apps",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "POST",
+    "path": "/testflight/apps",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "POST",
+    "path": "/testflight/apps/",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "GET",
+    "path": "/testflight/builds",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "POST",
+    "path": "/testflight/builds",
+    "query": null,
+    "fields": [
+     "testflightAppId"
+    ]
+   },
+   {
+    "method": "POST",
+    "path": "/testflight/builds/",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "POST",
+    "path": "/testflight/invitations",
+    "query": null,
+    "fields": [
+     "recipient"
+    ]
+   },
+   {
+    "method": "GET",
+    "path": "/testflight/jobs/",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "POST",
+    "path": "/testflight/jobs/",
+    "query": null,
+    "fields": [
+     "value"
+    ]
+   },
+   {
+    "method": "GET",
+    "path": "/testflight/my",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "POST",
+    "path": "/testflight/my/builds/",
+    "query": null,
+    "fields": []
+   },
+   {
+    "method": "POST",
+    "path": "/testflight/platform-apps",
+    "query": "q=",
+    "fields": []
+   }
+  ],
+  "zsign-logs": [
+   {
+    "method": "GET",
+    "path": "/zsign-logs",
+    "query": "limit=100",
+    "fields": []
+   },
+   {
+    "method": "GET",
+    "path": "/zsign-logs/",
+    "query": null,
+    "fields": []
+   }
+  ]
+ }
+}
