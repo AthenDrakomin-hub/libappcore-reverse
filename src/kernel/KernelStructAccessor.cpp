@@ -344,6 +344,25 @@ int KernelStructAccessor::ReadSampleGroupU64(uint64_t base, const char* struct_n
     return ok;
 }
 
+// 第 31 轮：把组内字段按 u32 依次读出（与 ReadSampleGroupU64 同构）
+int KernelStructAccessor::ReadSampleGroupU32(uint64_t base, const char* struct_name,
+                                             uint32_t* out_values, bool* out_found,
+                                             int max_count) const {
+    if (struct_name == nullptr || max_count <= 0) return 0;
+    const SampleStructGroup* g = FindSampleStructGroup(struct_name);
+    if (g == nullptr) return 0;
+    int n = g->count < max_count ? g->count : max_count;
+    int ok = 0;
+    for (int i = 0; i < n; i++) {
+        uint32_t v = 0;
+        bool got = ReadSampleU32(base, g->indices[i], &v);
+        if (out_values != nullptr) out_values[i] = got ? v : 0;
+        if (out_found != nullptr) out_found[i] = got;
+        if (got) ok++;
+    }
+    return ok;
+}
+
 // 第 27 轮：转发 IOffsetProvider::RequiresRuntimeResolve()（off_ == nullptr → false）
 bool KernelStructAccessor::RequiresRuntimeResolve() const {
     if (off_ == nullptr) return false;

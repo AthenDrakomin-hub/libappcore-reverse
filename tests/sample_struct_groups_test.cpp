@@ -21,6 +21,7 @@
 //      7 项语义造名（field 5-9,15,16）→ SampleIndexForField==-1 / 组 nullptr；
 //      KernelStructAccessor：SampleOffsetForField / ReadSampleFieldU64 / ReadSampleFieldU32
 //      / SampleFieldResolved
+//   9. 第 31 轮：ReadSampleGroupU32（按结构组的 4 字节读；与 ReadSampleGroupU64 同构）
 //
 // 可在 Linux 上编译运行（不需要 Darwin）：
 //   g++ -std=c++17 -O0 -Wall -Wextra -Iinclude tests/sample_struct_groups_test.cpp \
@@ -481,6 +482,44 @@ int main() {
     CHECK(!acc.ReadSampleFieldU32(BASE, 5, &f32));
     CHECK(!acc.ReadSampleFieldU32(BASE, 19, &f32));
     CHECK(km.read_calls == rc32_before);
+
+    // ---- 9. 第 31 轮：ReadSampleGroupU32（按结构组的 4 字节读）----
+    // proc 组 8 项：{12,13,14,15,16,17,40,41} → #12(8B, 低4字节 0x777000) + #13(4B=4242) 成功 → ok == 2
+    uint32_t g32[8] = {0};
+    bool gf32[8] = {false};
+    int gok = acc.ReadSampleGroupU32(BASE, "proc", g32, gf32, 8);
+    CHECK(gok == 2);
+    CHECK(gf32[0] == true && g32[0] == 0x777000);     // #12 off_proc_p_proc_ro
+    CHECK(gf32[1] == true && g32[1] == 4242);         // #13 off_proc_p_pid
+    CHECK(gf32[2] == false && g32[2] == 0);           // #14 未命中
+    CHECK(gf32[3] == false && gf32[4] == false);
+    CHECK(gf32[5] == false && gf32[6] == false && gf32[7] == false);
+    // max_count 截断
+    uint32_t g1[1] = {0};
+    bool gf1[1] = {false};
+    CHECK(acc.ReadSampleGroupU32(BASE, "proc", g1, gf1, 1) == 1);
+    CHECK(gf1[0] && g1[0] == 0x777000);
+    uint32_t g2[2] = {0};
+    bool gf2[2] = {false};
+    CHECK(acc.ReadSampleGroupU32(BASE, "proc", g2, gf2, 2) == 2);
+    CHECK(gf2[0] && gf2[1] && g2[1] == 4242);
+    CHECK(acc.ReadSampleGroupU32(BASE, "proc", g1, gf1, 0) == 0);
+    CHECK(acc.ReadSampleGroupU32(BASE, "proc", g1, gf1, -3) == 0);
+    // 未知组名 / nullptr → 0
+    CHECK(acc.ReadSampleGroupU32(BASE, "no_such_struct", g32, gf32, 8) == 0);
+    CHECK(acc.ReadSampleGroupU32(BASE, nullptr, g32, gf32, 8) == 0);
+    // out_values / out_found 可传 nullptr
+    CHECK(acc.ReadSampleGroupU32(BASE, "proc", nullptr, nullptr, 8) == 2);
+    // task 组：{20,21,22,43} → #20(8B 低4字节 0xabc000) → ok == 1
+    uint32_t t32[4] = {0};
+    bool tf32[4] = {false};
+    CHECK(acc.ReadSampleGroupU32(BASE, "task", t32, tf32, 4) == 1);
+    CHECK(tf32[0] && t32[0] == 0xabc000);
+    CHECK(!tf32[1] && !tf32[2] && !tf32[3]);
+    // 无内存 / 无 off_ → 0
+    KernelStructAccessor accNoMem32(nullptr, &prov);
+    CHECK(accNoMem32.ReadSampleGroupU32(BASE, "proc", g32, gf32, 8) == 0);
+    CHECK(KernelStructAccessor(&km, nullptr).ReadSampleGroupU32(BASE, "proc", g32, gf32, 8) == 0);
 
     printf("[sample_struct_groups_test] checks=%d fails=%d\n", g_checks, g_fails);
     return g_fails == 0 ? 0 : 1;

@@ -40,7 +40,7 @@ def read(p):
     return (ROOT / p).read_text(encoding="utf-8", errors="replace")
 
 
-# 头文件里声明的非内联成员（第 30 轮：构造 + 51 个方法，共 52）
+# 头文件里声明的非内联成员（第 31 轮：构造 + 52 个方法，共 53）
 EXPECT_METHODS = [
     "KernelStructAccessor",          # 构造
     "ReadU32", "ReadU64", "WriteU32", "WriteU64", "ReadU64Abs", "ReadU32Abs",
@@ -66,6 +66,8 @@ EXPECT_METHODS = [
     "SampleOffsetForField", "ReadSampleFieldU64", "SampleFieldResolved",
     # 第 30 轮：字段级 4 字节读
     "ReadSampleFieldU32",
+    # 第 31 轮：结构组级 4 字节读
+    "ReadSampleGroupU32",
     "UsableFieldCount", "TotalFieldCount",
 ]
 
@@ -117,7 +119,7 @@ def main():
     check(impl == set(EXPECT_METHODS),
           f".cpp 方法集合与期望不符: 多 {sorted(impl - set(EXPECT_METHODS))} / "
           f"少 {sorted(set(EXPECT_METHODS) - impl)}")
-    check(len(EXPECT_METHODS) == 52, f"成员数应为 52，脚本内是 {len(EXPECT_METHODS)}")
+    check(len(EXPECT_METHODS) == 53, f"成员数应为 53，脚本内是 {len(EXPECT_METHODS)}")
 
     # ---- 2. 19 个偏移访问器全部被消费 + UsableFieldCount 顺序对拍 ----
     for g in OFFSET_GETTERS:

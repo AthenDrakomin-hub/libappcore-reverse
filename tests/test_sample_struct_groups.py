@@ -7,7 +7,7 @@
   2. src/kernel/SampleStructGroups.cpp：kGroups[27] 表 27 行、组名顺序 == 枚举顺序；
      27 个 kIdx* 下标数组从源码里解析出来，与 UserOffsetStore.cpp 的 kSampleOffsetNames[80]
      双向对拍：80 项全覆盖、无重复、无越界、每项名字以 "off_" + 组名 开头
-  3. KernelStructAccessor.h/.cpp：9 个方法（第 25 轮 5 个 + 第 29 轮 3 个 + 第 30 轮 1 个）声明 + 实现 + 守卫存在
+  3. KernelStructAccessor.h/.cpp：10 个方法（第 25 轮 5 个 + 第 29 轮 3 个 + 第 30 轮 1 个 + 第 31 轮 1 个）声明 + 实现 + 守卫存在
   4. 第 29 轮：kFieldSampleNames[19] 解析 → 12 项同名键 → 80 表下标对拍；
      7 项语义造名（field 5-9,15,16）→ 下标 -1 / 组 nullptr；函数体守卫
   5. CMakeLists.txt 已收录 src/kernel/SampleStructGroups.cpp
@@ -90,6 +90,8 @@ EXPECT_ACC_METHODS = [
     "SampleOffsetForField", "ReadSampleFieldU64", "SampleFieldResolved",
     # 第 30 轮
     "ReadSampleFieldU32",
+    # 第 31 轮
+    "ReadSampleGroupU32",
 ]
 
 # 第 29 轮：19 字段（XpfOffsetField 序）→ 80 表下标（与 kFieldSampleNames[19] 对拍）
@@ -363,6 +365,19 @@ def main():
     check("ReadSampleFieldU32" in acc_h,
           "KernelStructAccessor.h 缺声明 ReadSampleFieldU32")
 
+    # 第 31 轮：ReadSampleGroupU32（按结构组的 4 字节读，与 ReadSampleGroupU64 同构）
+    b = func_body(acc_cpp, "ReadSampleGroupU32")
+    check("max_count <= 0" in b, "ReadSampleGroupU32 缺 max_count <= 0 守卫")
+    check("FindSampleStructGroup(struct_name)" in b, "ReadSampleGroupU32 未查组")
+    check("g->count < max_count ? g->count : max_count" in b,
+          "ReadSampleGroupU32 未按 group.count 截断")
+    check("ReadSampleU32(base, g->indices[i], &v)" in b,
+          "ReadSampleGroupU32 未按组内下标走 ReadSampleU32")
+    check("out_values != nullptr" in b and "out_found != nullptr" in b,
+          "ReadSampleGroupU32 未给 out_values/out_found 判空（允许传 nullptr）")
+    check("ReadSampleGroupU32" in acc_h,
+          "KernelStructAccessor.h 缺声明 ReadSampleGroupU32")
+
     # ---- 4. CMakeLists ----
     check("src/kernel/SampleStructGroups.cpp" in cmake,
           "CMakeLists.txt 未收录 src/kernel/SampleStructGroups.cpp")
@@ -398,7 +413,7 @@ def main():
         check(m is not None, f"C++ 单测输出缺统计行: {out[:200]}")
         if m:
             n, fcount = int(m.group(1)), int(m.group(2))
-            check(n >= 361, f"C++ 断言数 {n} < 361")
+            check(n >= 381, f"C++ 断言数 {n} < 381")
             check(fcount == 0, f"C++ 断言失败 {fcount} 条: {out[:400]}")
             check(r2.returncode == 0, f"C++ 单测退出码 {r2.returncode}")
 

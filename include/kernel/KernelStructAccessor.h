@@ -106,6 +106,11 @@ public:
     //   返回成功读出的个数（未知组名 / max_count <= 0 → 0）
     int ReadSampleGroupU64(uint64_t base, const char* struct_name,
                            uint64_t* out_values, bool* out_found, int max_count) const;
+    // 第 31 轮：把组内字段按 u32 依次读出（4 字节字段用，如 proc 组的 off_proc_p_pid）
+    //   语义与 ReadSampleGroupU64 同构：out_values[i] / out_found[i] 可传 nullptr；
+    //   返回成功读出的个数（未知组名 / max_count <= 0 → 0）
+    int ReadSampleGroupU32(uint64_t base, const char* struct_name,
+                           uint32_t* out_values, bool* out_found, int max_count) const;
 
     // 第 27 轮：转发 IOffsetProvider::RequiresRuntimeResolve()（off_ == nullptr → false）。
     //   硬编码表（iOS 11–16）→ false；OffsetProviderRuntimeXpf 占位表（iOS 17/18/26）→ true。
