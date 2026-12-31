@@ -193,3 +193,22 @@ https://jinwenli.com/signed-ipa-offload-v1/<sha256>.ipa?dhtk=<ts>-<random12>-0-<
 | 证书透明（certspotter）`luilpw.cn` | 2 条 DV，SAN 仅 `luilpw.cn` |
 | 证书透明 `jinwenli.com` | 三条：`www.jinwenli.com` + `jinwenli.com` ×2 |
 | `openssl s_client`（多个域） | 证书均单域/野生域，无泄露内网域名 |
+
+## 6. 第三轮：8443 = API 文档面（/docs → 301），复测被限速（第 10 轮）
+
+前一轮已确认：`luilpw.cn:8443` 一次 TLS1.2 上成功，`GET /api/distribution/` → `301 Moved Permanently` → `/docs`（响应体 `<a href="/docs">Moved Permanently</a>.`）。
+本轮按 4 秒退避连打 7 条文档路径（TLS1.2 + ALPN http/1.1，裸 socket）：
+
+| 路径 | 结果 |
+|---|---|
+| `/docs` | 0 字节（连接建立后 recv 立即 EOF / RST） |
+| `/docs-json` | 0 字节 |
+| `/docs/swagger-ui.css` | 0 字节 |
+| `/api/docs` | 0 字节 |
+| `/api/docs-json` | 0 字节 |
+| `/openapi.json` | 0 字节 |
+| `/` | 0 字节 |
+
+结论：8443 的 NestJS 文档面真实存在（301 指向 `/docs`，NestJS `@nestjs/swagger` 标准行为），但源站对该端口做了连接级限速/封禁，
+从本机 IP 已无法再拿到 `/docs` 或 `/docs-json` 的 OpenAPI JSON。**记录为负结果，不再重试**。
+旁证：`/docs` 是 NestJS SwaggerModule.createDocument 的默认挂载路径，与 443 上 `{message,error,statusCode,errorCode}` 的 NestJS 错误体一致。

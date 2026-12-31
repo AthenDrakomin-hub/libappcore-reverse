@@ -59,3 +59,8 @@ samples/
 # Python
 __pycache__/
 *.pyc
+
+# 本地运行库（mirage 服务）
+server/mirage/*.db
+server/mirage/*.db-wal
+server/mirage/*.db-shm
