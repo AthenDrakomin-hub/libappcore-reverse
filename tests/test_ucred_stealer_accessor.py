@@ -123,12 +123,21 @@ def main():
         "km->Read<uint64_t>(proc + offsets->ProcListNext())",
         "km->Read<uint64_t>(proc + offsets->ProcProcRO())",
         "km->Read<uint64_t>(proc_ro + offsets->ProcROUcred())",
-        "km->Read<uint32_t>(ucred + offsets->UcredUID())",
-        "km->Write<uint32_t>(ucred + offsets->UcredUID(), orig_uid_)",
-        "km->Write<uint32_t>(ucred + offsets->UcredUID(), 0)",
         "km->Write(ucred + offsets->UcredGroups(), groups, sizeof(groups))",
     ):
         check(old_pat in cpp, f"旧直读路径丢失: {old_pat}")
+    # 第 60 轮：ucred 4 个 id 字段的旧路径直读/直写收口到偏移 getter 表 + ReadUcredIdRaw / WriteUcredIdRaw
+    for raw_pat in (
+        "ReadUcredIdRaw(km, offsets, ucred, ids)",
+        "WriteUcredIdRaw(km, offsets, ucred, ids)",
+        "WriteUcredIdRaw(km, offsets, ucred, zeros)",
+    ):
+        check(raw_pat in cpp, f"第 60 轮旧路径收口丢失: {raw_pat}")
+    # 反向：旧的 4 行直调已清零
+    check("km->Read<uint32_t>(ucred + offsets->UcredUID())" not in cpp,
+          "第 60 轮：ucred id 旧直读仍在（应已收口到 ReadUcredIdRaw）")
+    check("km->Write<uint32_t>(ucred + offsets->UcredUID()," not in cpp,
+          "第 60 轮：ucred id 旧直写仍在（应已收口到 WriteUcredIdRaw）")
     n_legacy = cpp.count("// 旧路径（SetUseAccessor(false) 时回滚使用")
     check(n_legacy == 9, f"回滚注释数应为 9（第 33 轮 +3=label 三函数），实际 {n_legacy}")
 
@@ -221,20 +230,22 @@ def main():
           "BackupLabel 未回写 labels[0..1]（第 46 轮）")
     check("label_backed_ = n > 0;" in bl,
           "BackupLabel 未把 label_backed_ 置为 (成功个数 > 0)（第 46 轮）")
-    check("orig_label_sandbox_ = km->Read<uint64_t>(ucred + offsets->LabelSandbox())" in bl,
-          "BackupLabel 缺旧路径 LabelSandbox 直读")
-    check("orig_label_amfi_ = km->Read<uint64_t>(ucred + offsets->LabelAMFI())" in bl,
-          "BackupLabel 缺旧路径 LabelAMFI 直读")
+    # 第 60 轮：BackupLabel 旧路径收口到 ReadLabelRaw + labels[0..1] 回写
+    check("ReadLabelRaw(km, offsets, ucred, labels)" in bl,
+          "BackupLabel 未走 ReadLabelRaw 共享骨架（第 60 轮）")
+    check("orig_label_sandbox_ = labels[0];" in bl and "orig_label_amfi_ = labels[1];" in bl,
+          "BackupLabel 旧路径未回写 labels[0..1]（第 60 轮）")
 
     pl = func_body(cpp, "PatchLabel")
     check("WriteLabelFields(acc, ucred, labels)" in pl,
           "PatchLabel 未走 WriteLabelFields 共享骨架（第 46 轮）")
     check("const uint64_t labels[2] = {sandbox_label, amfi_label};" in pl,
           "PatchLabel 缺 labels[2] 初值（第 46 轮）")
-    check("km->Write<uint64_t>(ucred + offsets->LabelSandbox(), sandbox_label)" in pl,
-          "PatchLabel 缺旧路径 LabelSandbox 直写")
-    check("km->Write<uint64_t>(ucred + offsets->LabelAMFI(), amfi_label)" in pl,
-          "PatchLabel 缺旧路径 LabelAMFI 直写")
+    # 第 60 轮：PatchLabel 旧路径收口到 WriteLabelRaw
+    check("WriteLabelRaw(km, offsets, ucred, labels)" in pl,
+          "PatchLabel 未走 WriteLabelRaw 共享骨架（第 60 轮）")
+    check(pl.count("const uint64_t labels[2] = {sandbox_label, amfi_label};") == 2,
+          "PatchLabel 的 labels[2] 应在 accessor 与旧路径各一处（第 60 轮）")
 
     rl = func_body(cpp, "RestoreLabel")
     check("if (!label_backed_)" in rl, "RestoreLabel 缺未备份跳过判断")
@@ -242,10 +253,11 @@ def main():
           "RestoreLabel 未走 WriteLabelFields 共享骨架（第 46 轮）")
     check("const uint64_t labels[2] = {orig_label_sandbox_, orig_label_amfi_};" in rl,
           "RestoreLabel 缺 labels[2] 初值（第 46 轮）")
-    check("km->Write<uint64_t>(ucred + offsets->LabelSandbox(), orig_label_sandbox_)" in rl,
-          "RestoreLabel 缺旧路径 LabelSandbox 直写")
-    check("km->Write<uint64_t>(ucred + offsets->LabelAMFI(), orig_label_amfi_)" in rl,
-          "RestoreLabel 缺旧路径 LabelAMFI 直写")
+    # 第 60 轮：RestoreLabel 旧路径收口到 WriteLabelRaw
+    check("WriteLabelRaw(km, offsets, ucred, labels)" in rl,
+          "RestoreLabel 未走 WriteLabelRaw 共享骨架（第 60 轮）")
+    check(rl.count("const uint64_t labels[2] = {orig_label_sandbox_, orig_label_amfi_};") == 2,
+          "RestoreLabel 的 labels[2] 应在 accessor 与旧路径各一处（第 60 轮）")
 
     # ---- 4b2. 第 46 轮：kUcredLabelFields 字段表（2 项 getter + 2 项 setter）+ 两个共享骨架 ----
     check("struct UcredLabelField {" in cpp,

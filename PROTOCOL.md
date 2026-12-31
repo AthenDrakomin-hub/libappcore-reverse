@@ -352,6 +352,23 @@
 > 反向断言 OverwriteReadOnlyPage 内无直调 + tmp_addr/e2/e2_fixed 释放数照原 + Linux 探针抽两 helper 原文
 > 配 Mach stub 真编译真跑：vm_map 11 实参（flags/object/prot 三重）与 4 种 (has_ro,has_rw) 组合 +
 > e5==0 / 全 false 序列）。漏洞利用语义与对外协议输出不变。
+>
+> 第 60 轮（实现收口，不改协议输出）：`src/permissions/KernelUcredStealer.cpp` 旧路径（`SetUseAccessor(false)`
+> 回滚用）两处收口。① 新增 `struct UcredIdOffsetGetter { uint32_t (kernel::IOffsetProvider::*get)() const; };`
+> + `kUcredIdOffsetGetters[4]`（字段序 `UcredUID / UcredRUID / UcredSVUID / UcredGID`，与第 43 轮
+> `kUcredIdFields[4]` 字段序一致）+ `ReadUcredIdRaw(km, offsets, ucred, io[4])` /
+> `WriteUcredIdRaw(km, offsets, ucred, in[4])`（4 项循环 `km->Read<uint32_t>(ucred + (offsets->*get)())` /
+> `km->Write<uint32_t>(...)`，不判 `ucred==0`，顺序与旧直调一致），把旧路径 `BackupUcred`（4 行读 → `ids[0..3]`
+> 回写 orig_uid_/orig_ruid_/orig_svuid_/orig_gid_）/ `RestoreUcred`（4 行写）/ `PatchUID`（4 行写 0）收口。
+> ② 新增 `struct UcredLabelOffsetGetter` + `kUcredLabelOffsetGetters[2]`（`LabelSandbox / LabelAMFI`，与第 46 轮
+> `kUcredLabelFields[2]` 序一致）+ `ReadLabelRaw` / `WriteLabelRaw`（2 项 `uint64_t`），把旧路径 `BackupLabel`
+> （2 行读 → `labels[0..1]` 回写 + `label_backed_ = true`）/ `PatchLabel` / `RestoreLabel`（2 行写）收口。
+> 全文件 `km->Read/Write<uint32_t|uint64_t>(ucred …)` 直调清零（`proc` / `proc_ro` / `UcredGroups` 旧路径照原）。
+> 更新 `tests/test_ucred_stealer_accessor.py`（9 条旧直调断言改为 helper 断言，167 → 169）；新增
+> `tests/test_ucred_stealer_raw_paths.py`（95 断言：两偏移表形态与字段序 == accessor 表 + 4 helper 形态 +
+> 6 个函数旧路径逐项 + 反向断言直调清零 + 计数 + Linux 探针抽两表与 4 helper 原文配 `kernel::IKernelMemory` /
+> `kernel::IOffsetProvider` 最小 stub 真编译真跑：读/写地址序 UcredUID→GID 4 项与 LabelSandbox→AMFI 2 项、
+> 值回读、zeros 场景、ucred==0 仍照读 4 次）。权限语义与对外协议输出不变。
 
 ### 1.4 数据传输
 
