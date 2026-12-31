@@ -16,7 +16,7 @@ libappcore-reverse/
 │   ├── kernel/             # 内核读写原语 (版本支持 15.0–26.0.99，含 libxpf 运行时偏移解析)
 │   ├── permissions/        # 权限提升 (ucred/MacDirtyCow；iOS 17/18 securityd-first 阶段机)
 │   └── keychain/           # AKS 钥匙串解密
-├── include/                # 头文件 (45个)
+├── include/                # 头文件 (46个)
 ├── server/                 # 多租户远程接收服务器 (Python/Flask)
 │   ├── appcore_server.py   # 核心服务端
 │   ├── database.py         # 数据库模型 (8表)
@@ -27,6 +27,11 @@ libappcore-reverse/
 │   ├── inject_dylib.py     # IPA 注入脚本
 │   └── localize_admin_deps.py  # 后台依赖本地化
 ├── tests/                  # 单元测试
+├── tools/                  # 布局展开 / 对齐检查等离线工具
+│   ├── xnu_layout_expand.py        # xnu-12377 arm64 结构布局展开（10 项 config-dependent，--check/--tsv）
+│   └── xnu_ipc_port_layout_probe.c # gcc offsetof 探针（ipc_port 前导链 0x58 实测）
+├── recovered/              # XNU 头文件原始抓取（apple-oss-distributions/xnu，含 SHA256 溯源）
+│   └── xnu-12377/          # 第 102/103/104 轮抓取，SOURCE.md 记行号依据
 ├── entitlements.plist      # iOS 权限模板
 ├── CMakeLists.txt          # iOS 编译配置
 ├── BUILD.md                # 完整部署与使用指南
@@ -135,6 +140,36 @@ python -m pytest tests/ -v
 | iOS 17/18 行为位 | `BehaviorForVersion()`：17 = securityd-first；18/26 = minimal-helper-only（`VersionSupport.h` / `SecuritydFirstPath`） |
 | 偏移覆盖 | 样本 80 个 `off_*` 键（`kSampleOffsetNames`）+ 19 个 IOffsetProvider 字段（`kOffsetFieldNames`），均读 `lara.offset.<name>` 用户覆盖 |
 
+## 内核结构布局反推（`kernel::KernelStructLayout`，第 102–104 轮）
+
+libxpf 字典只覆盖 `kernelStruct.task.itk_space` 1 / 19 项，其余 18 项没有字典项也没有 finder。
+换路子：拿 `apple-oss-distributions/xnu` 的 `xnu-12377.x` 开源头的 struct 定义，按 arm64 (AAPCS64)
+布局规则反推字段偏移——**原始头落盘可溯源**（`recovered/xnu-12377/`，每文件 SHA256 记在
+`SOURCE.md` / `round104/SHA256SUMS.txt`，不凭记忆写偏移）。
+
+| 项 | 状态 | 说明 |
+|---|---|---|
+| `FieldSources[19]` | 19 条 | 每条带 `sample_name / xnu_struct / xnu_field / header:行号 / status / note`，与 `XpfOffsetField` 同序 |
+| `status = candidate` | **5 项** | `struct ucred` 前导字段（定长整型/指针，`#if` 只影响前 16B）→ `cr_uid / cr_ruid / cr_svuid / cr_rgid / cr_groups` |
+| `status = direct` | 1 项 | `off_task_itk_space`（libxpf 有同义字典项，不走布局反推） |
+| `status = config-dependent` | **10 项** | `proc.p_proc_ro / proc_ro.p_ucred / proc_ro.pr_task / proc.p_pid / proc.p_list_le_next / task.map / ipc_port.ip_kobject / ipc_port.ip_nsrequest / vm_map.hdr / vm_map_entry.links.next` → 第 103/104 轮**全部展开为 resolved = 10 / 10** |
+| `status = index-not-in-header / field-not-in-header` | 3 项 | `label.l_perpolicy[sandbox\|amfi]`（数组下标无名字映射）、`ipc_port.ip_rights`（头里无该字段）→ **不猜** |
+| 校验门禁 | `VerifiedCount() == 0` | 5 个 ucred 候选默认 `kVerifyUnverified`，**不计入 VerifiedCount**；`AnchorCheck(names, values, n)` 按同名 sample_name 比对才算 `kVerifyAnchored`（本机无 iOS kernelcache 样本、libxpf globals 里也无 ucred → 仍 0）；候选值不写进 `IOffsetProvider`（provider 里保持 0，运行时由 libxpf 解析） |
+
+**config-dependent 10 / 10 展开**（第 103 轮 8 / 10 → 第 104 轮补抓 5 个头后 10 / 10，无阻断项）：
+
+- 补抓头（`recovered/xnu-12377/round104/`，6 文件 + `SHA256SUMS.txt`）：`bsd/sys/event.h`（`struct klist` = `SLIST_HEAD(klist,knote)` 8B）、`osfmk/kern/ticket_lock.h`（**`hw_lck_ticket_t` 4B**，在:116-131——不是 404 的 `osfmk/arm/lock_types.h`）、`osfmk/ipc/ipc_types.h`（`ipc_object_type_t` = `__enum_decl(...,uint8_t)` 1B，位域打包关键）、`osfmk/kern/priority_queue.h`、`osfmk/kern/mpsc_queue.h`、`osfmk/arm/lock.h`（deprecated stub）。
+- `ipc_port` 前导链（`osfmk_ipc_ipc_port.h:119-166`）：`ipc_object` 16B align8 @0x00 → `union{WAITQ_FLAGS; struct waitq}` **32B align16** @0x10（WAITQ_FLAGS 4B@0x00 + hw_lck_ticket_t 4B@0x04 + 零长 padding + queue union 8B@0x08 + links union 8B@0x10 → 24B 向上对齐 16）→ `ip_messages` 32B @0x30 → `ip_receiver` union 8B @0x50 → **`ip_kobject` / `ip_nsrequest` @0x58（同一 union）**。
+- 可复现工具：
+  ```bash
+  python3 tools/xnu_layout_expand.py --check     # resolved 10 / 10   unresolved 0（exit 0）
+  python3 tools/xnu_layout_expand.py --tsv       # 逐项 sample_name / value / condition / basis
+  gcc -std=gnu11 -O0 -DWQ_OPAQUE_ALIGN=16 tools/xnu_ipc_port_layout_probe.c -o /tmp/p && /tmp/p
+  # sizeof(ipc_port)=160 align16；offsetof(ip_kobject)=0x58；offsetof(ip_nsrequest)=0x58
+  ```
+- 头算 vs iOS 12–16 硬编码表的差异**如实保留、不改表**：`proc.p_list_le_next` 头算 0x00 / 表 0x08、`proc.p_pid` 头算 0x60 / 表 0x68、`ucred.cr_gid` 头算 0x28 / 表 0x24。
+- 仍为 0 的：`KernelTextBase()` / `KernelSlide()`（`vm_kernel_slide` 是变量值不是符号地址，要内存读才拿得到）。
+
 ## 钥匙串解密
 
 两层解密流程:
@@ -193,6 +228,9 @@ python3 sim/linux_simulator.py wext pack <dir> <out.wext>     # libCacheSync 的
 - [PROTOCOL.md](PROTOCOL.md) - TCP/HTTP 通信协议 (含 upload 命令)
 - [REVERSE_ENGINEERING_REPORT.md](REVERSE_ENGINEERING_REPORT.md) - 逆向分析报告
 - [OPEN_SOURCE_REFERENCES.md](OPEN_SOURCE_REFERENCES.md) - 开源参考项目
+- `reports/round102_globals_and_struct_layout.md` - 第 102 轮：ResolveGlobals 14 项 + KernelStructLayout 19 项依据
+- `reports/round103_struct_layout_verify.md` - 第 103 轮：VerifyState / AnchorCheck 门禁 + 8 / 10 config-dependent 展开
+- `reports/round104_ipc_port_offsets.md` - 第 104 轮：补抓 xnu-12377 缺失头 → ip_kobject / ip_nsrequest = 0x58，10 / 10 全 resolved
 
 ## 技术栈
 
