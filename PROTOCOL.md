@@ -41,19 +41,24 @@
 
 ### 1.3 支持的命令
 
+共 12 个，与 `src/server/AcqViewCntrlr.mm` 的 `ServerIsCmdSupported:`（`NSSet`，:346）及命令行分发（:297–:329）逐项对应。
+
 | 命令 | 参数 | 返回数据 | 说明 |
 |------|------|----------|------|
 | `filesystem` | 目标路径 (如 `/`) | tar.gz 二进制流 | 文件系统提取 |
 | `keychain` | 无 | XML 文本 | 钥匙串提取 |
 | `metadata` | 无 | JSON 文本 | 设备元数据 |
-| `status` | 无 | JSON 文本 | 设备状态 |
-| `version` | 无 | 纯文本 | Agent 版本 |
+| `status` | 无 | 纯文本 (`exploited` / `not_exploited`) | 设备状态 |
+| `version` | 无 | 纯文本 (`2.6.1`) | Agent 版本 |
 | `upload` | 上传类型 (可选) | JSON 文本 | 触发远程上传到服务器 |
 | `memo` | 无 | XML 文本 | 备忘录提取 |
 | `sms` | 无 | XML 文本 | 短信提取 |
 | `contacts` | 无 | VCF 文本 | 通讯录提取 |
 | `location` | 无 | JSON 文本 | 位置历史 |
 | `wallet` | 无 | JSON 文本 | 加密货币钱包 |
+| `walletkc` | 无 | XML 文本（失败时 JSON `{"status":"error",...}`） | 定向钱包钥匙串（`WalletKeychainExtractor::Extract`） |
+
+> `walletkc` 是扩展示意命令（代码注释「全部 11 个命令 + walletkc 扩展」），不在旧版文档里，本轮补入。
 
 ### 1.4 数据传输
 
@@ -102,16 +107,18 @@
   {"status":"ok","uploaded":["metadata","keychain"]}
 ```
 
-支持的上传类型:
+支持的上传类型（8 个，与 `UploadServerOnNewSession:type:` 的 `kCollectors` 5 项 + 内联的 metadata/keychain/filesystem 对应）：
+
 - `metadata` - 设备元数据 (JSON)
 - `keychain` - 钥匙串 (XML)
-- `filesystem` - 文件系统 (tar.gz)
+- `filesystem` - 文件系统 (tar.gz；需再给一行路径)
 - `memo` - 备忘录 (XML)
 - `sms` - 短信 (XML)
 - `contacts` - 通讯录 (VCF)
 - `wallet` - 加密货币钱包 (JSON)
 - `location` - 位置历史 (JSON)
-- `thumbnail` - 缩略图批量 (JPG)
+
+> `thumbnail` 等其它 HTTP 上传类型见 §2.7（服务端白名单 17 类），不在本地 `upload` 命令的类型表内。
 
 上传目标 URL 由 `SimpleUploader` 运行时配置，支持 MonthlyCycleDGA 域名轮换。
 
