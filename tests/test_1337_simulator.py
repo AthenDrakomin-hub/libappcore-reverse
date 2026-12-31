@@ -224,6 +224,31 @@ def main():
         check("profile.meta_17", json.loads(_L.collect_metadata(root, "17.4")).get("os_version") == "17.4",
               _L.collect_metadata(root, "17.4")[:60])
 
+        # ---- 第 34 轮：metadata 的 product / hardware 也跟着 --profile 的主版本走 ----
+        check("profile.dev15", _L.resolve_device_profile(None) == ("iPhone13,4", "D54pAP")
+              and _L.resolve_product(None) == "iPhone13,4"
+              and _L.resolve_hardware(None) == "D54pAP",
+              "%s/%s" % (_L.resolve_product(None), _L.resolve_hardware(None)))
+        check("profile.dev17", _L.resolve_device_profile("17.4") == ("iPhone15,2", "D73AP")
+              and _L.resolve_device_profile("iOS 17") == ("iPhone15,2", "D73AP"),
+              "%s/%s" % (_L.resolve_product("17.4"), _L.resolve_hardware("17.4")))
+        check("profile.dev18", _L.resolve_device_profile("18.2") == ("iPhone15,4", "D37AP"),
+              "%s/%s" % (_L.resolve_product("18.2"), _L.resolve_hardware("18.2")))
+        check("profile.dev26", _L.resolve_device_profile("26") == ("iPhone16,1", "D83AP"),
+              "%s/%s" % (_L.resolve_product("26"), _L.resolve_hardware("26")))
+        check("profile.dev_unknown", _L.resolve_device_profile("99.1") == ("iPhone13,4", "D54pAP"),
+              str(_L.resolve_device_profile("99.1")))
+        check("profile.dev_table", len(_L.DEVICE_PROFILE_TABLE) == 9
+              and set(_L.DEVICE_PROFILE_TABLE) == set(_L.OS_VERSION_TABLE),
+              "keys=%s" % sorted(_L.DEVICE_PROFILE_TABLE))
+        check("profile.dev_all_products", all(
+            v[0].startswith("iPhone") and v[1].endswith("AP")
+            for v in _L.DEVICE_PROFILE_TABLE.values()),
+            str(sorted(_L.DEVICE_PROFILE_TABLE.values())))
+        check("profile.meta_dev17", json.loads(_L.collect_metadata(root, "17.4")).get("product") == "iPhone15,2"
+              and json.loads(_L.collect_metadata(root, "17.4")).get("hardware") == "D73AP",
+              _L.collect_metadata(root, "17.4")[:80])
+
         # 端到端：另起一个 --profile 17.4 的 serve，status / version 应走 RuntimeXpf 档
         port2 = free_port()
         proc2 = subprocess.Popen([sys.executable, SIM, "serve", "--root", root, "--port", str(port2),
@@ -240,6 +265,9 @@ def main():
                 check("profile17.metadata", m2.get("os_version") == "17.4"
                       and m2.get("os_build") == "21E219" and m2.get("exploited") is True,
                       "os=%s build=%s" % (m2.get("os_version"), m2.get("os_build")))
+                check("profile17.device", m2.get("product") == "iPhone15,2"
+                      and m2.get("hardware") == "D73AP",
+                      "product=%s hardware=%s" % (m2.get("product"), m2.get("hardware")))
             else:
                 check("profile17.status", False, "simulator(profile=17.4) not listening")
         finally:

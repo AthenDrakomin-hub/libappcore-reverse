@@ -109,6 +109,37 @@ def resolve_os_build(profile=None):
     """第 32 轮：profile → metadata 的 os_build 串（缺省 "15" → "19E258"）。"""
     return resolve_os_profile(profile)[1]
 
+
+# 第 34 轮：metadata 的 product / hardware 也跟着 --profile 的主版本走
+#   取值 = (product, hardware)；hardware 取 api.appledb.dev 的 board 值（首项）
+#   设备都在 VersionSupport.cpp kSupportedDevices 的 45 个机型范围内
+DEVICE_PROFILE_TABLE = {
+    "11": ("iPhone12,1", "N104AP"),   # iPhone 11
+    "12": ("iPhone12,3", "D421AP"),   # iPhone 11 Pro
+    "13": ("iPhone12,5", "D431AP"),   # iPhone 11 Pro Max
+    "14": ("iPhone13,2", "D53gAP"),   # iPhone 12
+    "15": ("iPhone13,4", "D54pAP"),   # iPhone 12 Pro Max（默认档）
+    "16": ("iPhone14,2", "D63AP"),    # iPhone 13 Pro
+    "17": ("iPhone15,2", "D73AP"),    # iPhone 14 Pro
+    "18": ("iPhone15,4", "D37AP"),    # iPhone 15
+    "26": ("iPhone16,1", "D83AP"),    # iPhone 15 Pro
+}
+
+
+def resolve_device_profile(profile=None):
+    """第 34 轮：profile → (product, hardware)。"""
+    return DEVICE_PROFILE_TABLE[resolve_offset_profile(profile)]
+
+
+def resolve_product(profile=None):
+    """第 34 轮：profile → metadata 的 product（缺省 "15" → "iPhone13,4"）。"""
+    return resolve_device_profile(profile)[0]
+
+
+def resolve_hardware(profile=None):
+    """第 34 轮：profile → metadata 的 hardware（缺省 "15" → "D54pAP"）。"""
+    return resolve_device_profile(profile)[1]
+
 # WalletKeychainExtractor::kWalletPatterns（agrp 子串 → 钱包名）
 WALLET_PATTERNS = [
     ("im.token", "imToken"), ("imtoken", "imToken"), ("tokenpocket", "TokenPocket"),
@@ -449,9 +480,10 @@ def collect_keychain_xml(root):
 
 def collect_metadata(root, profile=None):
     os_version, os_build = resolve_os_profile(profile)
+    product, hardware = resolve_device_profile(profile)
     return json.dumps({
-        "product": "iPhone13,4",
-        "hardware": "D74AP",
+        "product": product,
+        "hardware": hardware,
         "os_version": os_version,
         "os_build": os_build,
         "udid": "00008101-001A2B3C4D5E6F70",

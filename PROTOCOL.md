@@ -77,6 +77,12 @@
 > 11–14 / 16 各有一条（见 `OS_VERSION_TABLE`）；未知主版本同 `offsets` 表回落 `15` 档。
 > `metadata` 的 8 个字段契约不变（`product` / `hardware` / `os_version` / `os_build` / `udid` / `serial` /
 > `device_name` / `locale` / `timezone` / `jailbroken_paths` / `exploited` / `sim_root`）。
+>
+> 第 34 轮：`metadata` 的 `product` / `hardware` 也按同一 `--profile` 主版本取值（`resolve_device_profile` →
+> `DEVICE_PROFILE_TABLE`，hardware 取 api.appledb.dev 的 board 首项）：缺省 / `15` → `iPhone13,4` / `D54pAP`；
+> `16` → `iPhone14,2` / `D63AP`；`17` → `iPhone15,2` / `D73AP`；`18` → `iPhone15,4` / `D37AP`；
+> `26` → `iPhone16,1` / `D83AP`；11–14 各一条（见 `DEVICE_PROFILE_TABLE`）；未知主版本同 `offsets` 表回落 `15` 档。
+> 注：默认档 `hardware` 原为 `D74AP`（api.appledb.dev 显示属 `iPhone15,3` iPhone 14 Pro Max），本轮按 iPhone13,4 的 board 校正为 `D54pAP`。
 
 ### 1.4 数据传输
 

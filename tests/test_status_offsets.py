@@ -263,9 +263,31 @@ def main():
     check('add("metadata", mj.get("exploited") is True' in sim,
           "selftest 的 metadata 检查应带 os_version/os_build 一致性")
 
+    # ---- 3d. 第 34 轮：metadata 的 product / hardware 跟着 --profile 走 ----
+    check("DEVICE_PROFILE_TABLE = {" in sim, "linux_simulator.py 缺 DEVICE_PROFILE_TABLE（第 34 轮）")
+    check('"15": ("iPhone13,4", "D54pAP"),' in sim, "DEVICE_PROFILE_TABLE 缺默认档 15")
+    check('"17": ("iPhone15,2", "D73AP"),' in sim, "DEVICE_PROFILE_TABLE 缺 17 档")
+    check('"26": ("iPhone16,1", "D83AP"),' in sim, "DEVICE_PROFILE_TABLE 缺 26 档")
+    check("def resolve_device_profile(profile=None):" in sim, "缺 resolve_device_profile")
+    check("def resolve_product(profile=None):" in sim, "缺 resolve_product")
+    check("def resolve_hardware(profile=None):" in sim, "缺 resolve_hardware")
+    check("return DEVICE_PROFILE_TABLE[resolve_offset_profile(profile)]" in sim,
+          "resolve_device_profile 未走 resolve_offset_profile 归一")
+    check("product, hardware = resolve_device_profile(profile)" in sim,
+          "collect_metadata 未走 resolve_device_profile")
+    check('"product": "iPhone13,4",' not in sim,
+          "collect_metadata 仍残留恒定的 product 字面量（第 34 轮应走表）")
+    check('"hardware": "D74AP",' not in sim,
+          "collect_metadata 仍残留恒定的 hardware 字面量（第 34 轮应走表，且 D74AP 属 iPhone15,3 不属 iPhone13,4）")
+    check('"15": ("iPhone13,4", "D54pAP"),' in sim,
+          "默认档 product/hardware 应为 iPhone13,4 / D54pAP")
+
     # PROTOCOL §1.3 取值对照
     check("iOS 主版本" in proto and "17 / 18 / 26" in proto,
           "PROTOCOL 缺 iOS 主版本 → 三段取值对照表")
+    check("PRODUCT" in proto or "product" in proto, "PROTOCOL 缺 product 说明")
+    check("D54pAP" in proto and "iPhone15,2" in proto,
+          "PROTOCOL 缺第 34 轮 device（product/hardware）随 --profile 的说明")
     check("--profile" in proto, "PROTOCOL 缺 simulator --profile 说明")
     check("os_version" in proto and "17.4" in proto,
           "PROTOCOL 缺 metadata os_version 随 --profile 变动的说明（第 32 轮）")
@@ -285,6 +307,10 @@ def main():
           "test_1337_simulator.py 缺 resolve_os_version 表驱动断言（第 32 轮）")
     check('check("profile17.metadata"' in simtest,
           "test_1337_simulator.py 缺 profile17.metadata 端到端断言（第 32 轮）")
+    check('check("profile.dev17"' in simtest,
+          "test_1337_simulator.py 缺 dev 表驱动断言（第 34 轮）")
+    check('check("profile17.device"' in simtest,
+          "test_1337_simulator.py 缺 profile17.device 端到端断言（第 34 轮）")
 
     # ---- 5. PROTOCOL 契约 ----
     for row in ("| `status` | 无 |", "| `version` | 无 |"):
