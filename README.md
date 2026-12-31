@@ -11,7 +11,7 @@
 1. **逆向记录** —— `REVERSE_ENGINEERING_REPORT.md`、`PROTOCOL.md`（977 行）、`reports/`（101 份按轮次的报告）、`recon/`（后台 JS chunk / API 端点抽取）
 2. **复刻源码** —— `src/`（44 文件，18,271 行）+ `include/`（46 个头文件，3,803 行），C++17 / Objective-C++，目标产物是 iOS dylib
 3. **可运行侧** —— `sim/`（Linux 纯 Python 的 1337 端口模拟器）、`server/`（Flask 多租户接收服务端，146 个端点）、`controller/`（电脑端控制端）
-4. **验证材料** —— `tests/`（66 个测试脚本，共 6,027 个 check）、`tools/`（xnu 布局展开脚本 + gcc 探针）、`recovered/`（xnu-12377 原始头 55 件，带 SHA256 可溯源）
+4. **验证材料** —— `tests/`（66 个测试脚本，共 6,027 个 check）、`tools/`（xnu 布局展开脚本 + gcc 探针）、`recovered/`（xnu-12377 原始头 58 件，带 SHA256 可溯源）
 
 **当前状态（事实，不是承诺）**：
 
@@ -29,7 +29,7 @@
 | 测试脚本 | 66 个 / 6,027 checks / 0 fails | 逐个 `python3 tests/test_*.py`（约 40 秒） |
 | 轮次报告 | 101 份 | `ls reports \| wc -l` |
 | 协议文档 | 977 行 | `wc -l PROTOCOL.md` |
-| xnu 抓取头 | 55 文件，含 SHA256SUMS | `ls recovered/xnu-12377` |
+| xnu 抓取头 | 58 文件，含 SHA256SUMS | `ls recovered/xnu-12377` |
 | 漏洞策略 | 15 个类（2 个移植实现 + 13 个框架/集成点） | `AcqViewCntrlr.mm` 的 `strategies.push_back` |
 | KernelStructLayout | 19 项：5 候选 / 1 direct / 10 config-dependent 已展开 / 3 不猜 | `tools/xnu_layout_expand.py --check` |
 | 已校验偏移 | **0** | `KernelStructLayout::VerifiedCount()` |
@@ -93,7 +93,7 @@ libappcore-reverse/
 ├── sim/                    # Linux 纯 Python 模拟器（12 命令 + AES-GCM + simenv）
 ├── tests/                  # 66 个测试脚本（25,878 行）
 ├── tools/                  # xnu_layout_expand.py / xnu_ipc_port_layout_probe.c / 其它审计工具
-├── recovered/              # xnu-12377 原始头抓取（55 文件，SHA256 溯源）
+├── recovered/              # xnu-12377 原始头抓取（58 文件，SHA256 溯源）
 ├── recon/                  # 后台 JS chunk 与 API 抽取
 ├── reports/                # 101 份轮次报告
 ├── samples/                # 样本（gtgj_signed.ipa 9.1MB / manifest.plist / unpacked 16MB）
@@ -115,7 +115,7 @@ libappcore-reverse/
 | tools | 6 | 1,947 |
 | tests | 76 | 25,878 |
 | reports | 101 | 20,488 |
-| recovered | 55 | 30,704 |
+| recovered | 58 | 34,411 |
 
 ## 5. 设备端复刻源码（src/ + include/）的真实完成度
 
@@ -249,7 +249,7 @@ libappcore-reverse/
 5. **3 处头算 vs 硬编码表冲突未裁决**（§6.5）。
 6. **无 iOS kernelcache 样本**：`recovered/` 只有 xnu 开源头，没有目标机内核镜像。
 7. **依赖运行时才能确定的项**：`KernelTextBase()` / `KernelSlide()` 为 0；`label.l_perpolicy` 下标无映射。
-8. **PR / CI**：`.github/` 下只有 1 个文件且 0 行内容（CI 未实际接线）；本机未装 pytest，`pytest tests/ -v` 在这台机器上跑不了，要逐个 `python3 tests/test_*.py`。
+8. **CI**：`.github/workflows/build.yml`（3 个 job：`python-test` / `structure-check` / `ios-build`）；`ios-build` 用 `if: false` 禁用（需要 macOS + iOS toolchain）。`python-test` 的测试步骤第 105 轮从 `python -m pytest tests/ -v` 改为逐脚本 `python3 tests/test_*.py` 汇总 `checks=`/`fails=`（仓库的 66 个测试脚本是自汇总脚本、不是 pytest 用例，且本机未装 pytest）；`structure-check` 的 CMake 源清单对拍在本机实测 44 == 44。
 
 ## 8. 服务端 / 控制端 / 模拟器 / 样本对照
 

@@ -49,7 +49,7 @@
 
 ---
 
-## 第 104 轮补抓（round104/，6 个文件）
+## 第 104 轮补抓（round104/，9 个文件）
 
 用途：第 103 轮留下的 2 个 config-dependent 偏移（`off_ipc_port_ip_kobject` / `off_ipc_port_ip_nsrequest`）
 靠它们展开 —— `struct ipc_object` / `struct waitq` / `struct ipc_mqueue` 三处未展开尺寸的补齐。
@@ -64,6 +64,15 @@
 | `osfmk_kern_mpsc_queue.h` | `osfmk/kern/mpsc_queue.h` | `361d9a14e9b024f346dffe9c040512b0bd41fa977c29980083d44e8e334b95ec` |
 | `osfmk_kern_priority_queue.h` | `osfmk/kern/priority_queue.h` | `673ab1518e2812d69d72e528a614361b40dbe6b382fdc51fe69e3f9f92e45076` |
 | `osfmk_kern_ticket_lock.h` | `osfmk/kern/ticket_lock.h` | `7a2bc82c1e033a98521981bcacc13ed4f31fed6741bae1a5c05853beada40d23` |
+| `osfmk_kern_locks.h` | `osfmk/kern/locks.h` | `3563a9b9641b1c0861d888821c9858900a8147a295d8b8cba9f1a048b5e4882a` |
+| `osfmk_mach_message.h` | `osfmk/mach/message.h` | `ad64b7b413b42e196dc43a54a5978aa049b9133db1fe9369893f12ad4718c615` |
+| `osfmk_mach_port.h` | `osfmk/mach/port.h` | `0ec7d265d9d27ea8911506038edbf7e14498340661470157ea31913736c3473c` |
+
+> 后 3 个（`osfmk_kern_locks.h` / `osfmk_mach_port.h` / `osfmk_mach_message.h`）是
+> 第 104 轮同批抓取、先前只在 `.slb-scratch/round104_xnu/` 暂存，第 105 轮补入 recovered
+> 存档（不参与 ipc_port 算式；`locks.h` 是 `hw_lck_ticket_t` 的 deprecated 指向目标，
+> `mach/port.h:144/156` 是 `ipc_port_t` / `mach_port_t` 的 typedef，`mach/message.h:603`
+> 是 `mach_msg_header_t` 的收尾行）。
 
 ### 第 104 轮关键行号
 

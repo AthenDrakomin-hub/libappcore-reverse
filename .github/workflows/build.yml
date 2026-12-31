@@ -29,17 +29,35 @@ jobs:
         python -m py_compile server/auth.py
         python -m py_compile controller/appcore_controller.py
 
-    - name: Run unit tests
+    - name: Run unit tests (66 scripts, no pytest)
       run: |
-        python -m pytest tests/ -v
+        # 测试脚本全部是「python3 tests/test_xxx.py 直接跑」的自汇总脚本（输出 checks=/fails=），
+        # 不是 pytest 用例 —— 本机没有 pytest，用 pytest 跑会 0 collected / 失败。
+        set +e
+        fail=0; checks=0; fails=0
+        for f in tests/test_*.py; do
+          out=$(python3 "$f" 2>&1); rc=$?
+          c=$(printf '%s\n' "$out" | grep -oE 'checks=[0-9]+' | tail -1 | cut -d= -f2)
+          fl=$(printf '%s\n' "$out" | grep -oE 'fails=[0-9]+' | tail -1 | cut -d= -f2)
+          checks=$((checks + ${c:-0})); fails=$((fails + ${fl:-0}))
+          printf '%-55s rc=%s checks=%s fails=%s\n' "$f" "$rc" "${c:-?}" "${fl:-?}"
+          if [ "$rc" -ne 0 ] || { [ -n "$fl" ] && [ "$fl" != "0" ]; }; then
+            fail=1; printf '%s\n' "$out" | tail -20
+          fi
+        done
+        echo "checks_sum=$checks fails_sum=$fails"
+        [ "$fail" -eq 0 ] && [ "$fails" -eq 0 ]
 
     - name: Server smoke test
       run: |
         cd server
-        timeout 5 python appcore_server.py -p 18080 &
+        python appcore_server.py -p 18080 >/tmp/server.log 2>&1 &
+        srv=$!
         sleep 2
-        curl -s http://localhost:18080/api/health || echo "Server started"
-        kill %1 2>/dev/null || true
+        code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:18080/ || true)
+        echo "GET / -> $code"
+        kill "$srv" 2>/dev/null || true
+        [ "$code" = "200" ] || { cat /tmp/server.log; exit 1; }
 
   structure-check:
     runs-on: ubuntu-latest

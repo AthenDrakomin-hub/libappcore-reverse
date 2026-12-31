@@ -4,13 +4,16 @@
   第 103 轮剩的 2 项阻断全部解除 → kConfigBranches 10 / 10 resolved。
 
 本轮改动：
-  · recovered/xnu-12377/round104/（6 个补抓的 xnu-12377 头 + SHA256SUMS.txt）
+  · recovered/xnu-12377/round104/（9 个 xnu-12377 头 + SHA256SUMS.txt；第 105 轮补入后 3 个）
       bsd_sys_event.h               bsd/sys/event.h:375 SLIST_HEAD(klist, knote) → struct klist 8B
       osfmk_kern_ticket_lock.h      osfmk/kern/ticket_lock.h:116-131 hw_lck_ticket_t = 4B union
       osfmk_ipc_ipc_types.h         osfmk/ipc/ipc_types.h:219 __enum_decl(ipc_object_type_t, uint8_t, ...)
       osfmk_kern_priority_queue.h   osfmk/kern/priority_queue.h:271 priority_queue_sched_max
       osfmk_kern_mpsc_queue.h       osfmk/kern/mpsc_queue.h:50-56 struct mpsc_queue_chain
       osfmk_arm_lock.h              osfmk/arm/lock.h → deprecated stub（hw_lck_ticket_t 不在 osfmk/arm/lock_types.h）
+      osfmk_kern_locks.h            osfmk/kern/locks.h（第 105 轮补入：lck_mtx_t / lck_rw_t / decl_lck_* 宏）
+      osfmk_mach_message.h          osfmk/mach/message.h:603 mach_msg_header_t（第 105 轮补入）
+      osfmk_mach_port.h             osfmk/mach/port.h:144/156 ipc_port_t / mach_port_t（第 105 轮补入）
       404 记录：osfmk/arm/lock_types.h、osfmk/arm64/lock.h、osfmk/arm64/lock_types.h（raw.githubusercontent.com 404）
   · tools/xnu_ipc_port_layout_probe.c（本地 gcc 探针，正式保留）
       gcc -std=gnu11 -O0 -DWQ_OPAQUE_ALIGN=16 → offsetof(ipc_port, ip_kobject) = 0x58
@@ -82,10 +85,11 @@ PROBE_EXPECT = {
 # ============================================================================
 def test_headers():
     check(XNU_R104.is_dir(), "recovered/xnu-12377/round104/ 应存在")
-    # 0.1 6 个文件 + SHA256SUMS.txt
+    # 0.1 9 个文件 + SHA256SUMS.txt
     want = ["bsd_sys_event.h", "osfmk_arm_lock.h", "osfmk_ipc_ipc_types.h",
-            "osfmk_kern_mpsc_queue.h", "osfmk_kern_priority_queue.h",
-            "osfmk_kern_ticket_lock.h", "SHA256SUMS.txt"]
+            "osfmk_kern_locks.h", "osfmk_kern_mpsc_queue.h", "osfmk_kern_priority_queue.h",
+            "osfmk_kern_ticket_lock.h", "osfmk_mach_message.h", "osfmk_mach_port.h",
+            "SHA256SUMS.txt"]
     for nm in want:
         check((XNU_R104 / nm).is_file(), f"round104 缺文件 {nm}")
 
@@ -100,7 +104,7 @@ def test_headers():
         for nm, h in sums.items():
             if (XNU_R104 / nm).is_file():
                 check(sha256_of(XNU_R104 / nm) == h, f"{nm} SHA256 与 SHA256SUMS.txt 不一致")
-        check(len(sums) == 6, f"SHA256SUMS.txt 应有 6 条，实际 {len(sums)}")
+        check(len(sums) == 9, f"SHA256SUMS.txt 应有 9 条，实际 {len(sums)}")
 
     # 0.3 关键定义在正确文件（第 103 轮 blocker 文案里的 osfmk/arm/lock_types.h 是错的，修正为 ticket_lock.h）
     tl = (XNU_R104 / "osfmk_kern_ticket_lock.h").read_text(errors="ignore") \
