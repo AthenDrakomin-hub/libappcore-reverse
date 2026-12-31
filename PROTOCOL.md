@@ -105,6 +105,14 @@
 > `16` → `iPhone 13 Pro`；`17` → `iPhone 14 Pro`；`18` → `iPhone 15`；`26` → `iPhone 15 Pro`；
 > 11–14 各一条（见 `DEVICE_NAME_TABLE`）；未知主版本同 `offsets` 表回落 `15` 档。
 > 9 档机型名互不重复；原恒定值 `"iPhone"` 已移除。
+>
+> 第 39 轮（实现收口，不改协议输出）：`status` / `version` 四段后缀的 4 项取值
+> （`usableOffsetFields` / `sampleOffsetHits` / `runtimeResolve` / `sampleGroupResolved`）原先在
+> `Sploit` 与 `RefreshOffsetSummary` 各写一份 4 行赋值，本轮抽成 `AcqViewCntrlr` 类扩展方法
+> `- (void)ApplyOffsetCountersFromAccessor:(kernel::KernelStructAccessor*)acc;`
+> （`if (!acc) return;` 空指针保护；取 `acc->UsableFieldCount()` / `acc->SampleOffsetCount()` /
+> `acc->RequiresRuntimeResolve() ? 1 : 0` / `acc->SampleGroupResolvedCount()`），两处改为
+> `[self ApplyOffsetCountersFromAccessor:&acc];` 一行调用。输出格式串与字段语义不变。
 
 ### 1.4 数据传输
 

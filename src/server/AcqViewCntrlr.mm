@@ -28,6 +28,14 @@ using namespace permissions;
 
 @implementation AcqViewCntrlr_
 
+// 第 39 轮：类扩展 —— 把偏移计数的 4 项赋值收口到一处
+//   Sploit 与 RefreshOffsetSummary 原先各写一份同样的 4 行赋值（usableOffsetFields / sampleOffsetHits /
+//   runtimeResolve / sampleGroupResolved），轮次递增时每加一个字段都要改两处；
+//   本轮抽成 ApplyOffsetCountersFromAccessor:，两处改为一行调用。
+@interface AcqViewCntrlr_ ()
+- (void)ApplyOffsetCountersFromAccessor:(kernel::KernelStructAccessor*)acc;
+@end
+
 #pragma mark - 协议行读取辅助
 
 // 从 socket 逐字节读一行（直到 '\n'、超时或对端关闭），去掉行尾 \r\n。
@@ -205,12 +213,10 @@ static NSString* AcqTrim(NSString* s) {
         // 第 24 轮：同时刷新 80 项样本偏移命中数（sample= 段）
         // 第 27 轮：同时刷新 RequiresRuntimeResolve（runtime=<0|1> 段）
         // 第 36 轮：同时刷新 27 个样本结构分组的命中组数（samplegroups=<n>/27 段）
+        // 第 39 轮：4 项赋值收口到 ApplyOffsetCountersFromAccessor:
         if (offsets) {
             kernel::KernelStructAccessor acc(km.get(), offsets.get());
-            self.usableOffsetFields = (NSInteger)acc.UsableFieldCount();
-            self.sampleOffsetHits = (NSInteger)acc.SampleOffsetCount();
-            self.runtimeResolve = acc.RequiresRuntimeResolve() ? 1 : 0;
-            self.sampleGroupResolved = (NSInteger)acc.SampleGroupResolvedCount();
+            [self ApplyOffsetCountersFromAccessor:&acc];
             NSLog(@"Offset summary: %@", [self ServerGetOffsetStatus]);
         }
 
@@ -399,10 +405,18 @@ static NSString* AcqTrim(NSString* s) {
         return;
     }
     kernel::KernelStructAccessor acc(nullptr, offsets.get());
-    self.usableOffsetFields = (NSInteger)acc.UsableFieldCount();
-    self.sampleOffsetHits = (NSInteger)acc.SampleOffsetCount();
-    self.runtimeResolve = acc.RequiresRuntimeResolve() ? 1 : 0;
-    self.sampleGroupResolved = (NSInteger)acc.SampleGroupResolvedCount();
+    [self ApplyOffsetCountersFromAccessor:&acc];
+}
+
+// 第 39 轮：偏移计数 4 项赋值的唯一收口点（Sploit 与 RefreshOffsetSummary 共用）
+//   acc 只读 offset_（UsableFieldCount / SampleOffsetCount / RequiresRuntimeResolve /
+//   SampleGroupResolvedCount 都不碰 memory_），传 nullptr 的 IKernelMemory* 也安全。
+- (void)ApplyOffsetCountersFromAccessor:(kernel::KernelStructAccessor*)acc {
+    if (!acc) return;
+    self.usableOffsetFields = (NSInteger)acc->UsableFieldCount();
+    self.sampleOffsetHits = (NSInteger)acc->SampleOffsetCount();
+    self.runtimeResolve = acc->RequiresRuntimeResolve() ? 1 : 0;
+    self.sampleGroupResolved = (NSInteger)acc->SampleGroupResolvedCount();
 }
 
 - (BOOL)ServerIsCmdSupported:(NSString*)cmd {

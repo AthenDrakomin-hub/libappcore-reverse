@@ -52,8 +52,13 @@ def read(p):
 
 
 def func_body(src, name):
-    """截取 - (…)<name> { … } 的 Objective-C 方法体（按大括号配平）。"""
-    m = re.search(r"-\s*\([^)]*\)\s*" + re.escape(name) + r"\s*\{", src)
+    """截取 - (…)<name> { … } 的 Objective-C 方法体（按大括号配平）。
+
+    第 39 轮：正则从 `name\\s*\\{` 放宽为 `name[^{;]*\\{` —— 这样带参数的方法
+    （如 `- (void)ApplyOffsetCountersFromAccessor:(kernel::KernelStructAccessor*)acc {`）
+    也能按方法名前缀截到方法体（无参方法行为不变）。
+    """
+    m = re.search(r"-\s*\([^)]*\)\s*" + re.escape(name) + r"[^{;]*\{", src)
     if not m:
         return ""
     i = src.find("{", m.end() - 1)
@@ -97,9 +102,10 @@ def main():
     check('#import "kernel/KernelStructAccessor.h"' in mm,
           'AcqViewCntrlr.mm 未 import "kernel/KernelStructAccessor.h"')
     check("[self RefreshOffsetSummary];" in mm, "AcqViewCntrlr.mm 缺 [self RefreshOffsetSummary] 调用")
-    check("self.usableOffsetFields = (NSInteger)acc.UsableFieldCount();" in mm,
+    # 第 39 轮：4 项赋值已收口到 ApplyOffsetCountersFromAccessor:（参数改指针 acc->）
+    check("self.usableOffsetFields = (NSInteger)acc->UsableFieldCount();" in mm,
           "AcqViewCntrlr.mm 缺 usableOffsetFields 赋值")
-    check("self.sampleOffsetHits = (NSInteger)acc.SampleOffsetCount();" in mm,
+    check("self.sampleOffsetHits = (NSInteger)acc->SampleOffsetCount();" in mm,
           "AcqViewCntrlr.mm 缺 sampleOffsetHits 赋值（第 24 轮）")
 
     od = func_body(mm, "ServerGetOffsetStatus")
@@ -126,18 +132,31 @@ def main():
               "RefreshOffsetSummary 未调用 VersionedOffsetProvider::MakeOffsetProvider()")
         check("kernel::KernelStructAccessor acc(nullptr, offsets.get())" in rf,
               "RefreshOffsetSummary 未用 KernelStructAccessor acc(nullptr, offsets.get())")
-        check("acc.UsableFieldCount()" in rf, "RefreshOffsetSummary 未调用 acc.UsableFieldCount()")
+        # 第 39 轮：4 项赋值收口到 ApplyOffsetCountersFromAccessor:，这里只调一行
+        check("[self ApplyOffsetCountersFromAccessor:&acc];" in rf,
+              "RefreshOffsetSummary 未调用 ApplyOffsetCountersFromAccessor:")
         check("self.usableOffsetFields = 0;" in rf,
               "RefreshOffsetSummary 缺 offsets 为空时置 0 分支")
         check("self.sampleOffsetHits = 0;" in rf,
               "RefreshOffsetSummary 缺 offsets 为空时 sampleOffsetHits 置 0 分支")
-        check("acc.SampleOffsetCount()" in rf,
-              "RefreshOffsetSummary 未调用 acc.SampleOffsetCount()")
         # 第 27 轮
         check("self.runtimeResolve = 0;" in rf,
               "RefreshOffsetSummary 缺 offsets 为空时 runtimeResolve 置 0 分支")
-        check("self.runtimeResolve = acc.RequiresRuntimeResolve() ? 1 : 0;" in rf,
-              "RefreshOffsetSummary 缺 runtimeResolve 赋值（acc.RequiresRuntimeResolve()）")
+
+    # 第 39 轮：4 项赋值的新家（ApplyOffsetCountersFromAccessor:）
+    acc_body = func_body(mm, "ApplyOffsetCountersFromAccessor")
+    check(acc_body != "", "找不到 ApplyOffsetCountersFromAccessor: 方法体（第 39 轮）")
+    if acc_body:
+        check("self.usableOffsetFields = (NSInteger)acc->UsableFieldCount();" in acc_body,
+              "ApplyOffsetCountersFromAccessor 缺 usableOffsetFields 赋值")
+        check("self.sampleOffsetHits = (NSInteger)acc->SampleOffsetCount();" in acc_body,
+              "ApplyOffsetCountersFromAccessor 缺 sampleOffsetHits 赋值")
+        check("self.runtimeResolve = acc->RequiresRuntimeResolve() ? 1 : 0;" in acc_body,
+              "ApplyOffsetCountersFromAccessor 缺 runtimeResolve 赋值")
+        check("self.sampleGroupResolved = (NSInteger)acc->SampleGroupResolvedCount();" in acc_body,
+              "ApplyOffsetCountersFromAccessor 缺 sampleGroupResolved 赋值")
+        check("if (!acc) return;" in acc_body,
+              "ApplyOffsetCountersFromAccessor 缺 acc 空指针保护（第 39 轮）")
 
     # status / version 分发处拼接 offsets 后缀
     m = re.search(r'\[cmd isEqualToString:@"status"\](.*?)\[cmd isEqualToString:@"upload"\]',
@@ -165,12 +184,18 @@ def main():
           "Sploit 里缺 KernelStructAccessor acc(km.get(), offsets.get())")
     check('NSLog(@"Offset summary: %@", [self ServerGetOffsetStatus]);' in mm,
           "Sploit 里缺 Offset summary 日志")
-    check(mm.count("self.sampleOffsetHits = (NSInteger)acc.SampleOffsetCount();") == 2,
-          f"Sploit + RefreshOffsetSummary 应各有一处 sampleOffsetHits 赋值，实际 "
-          f"{mm.count('self.sampleOffsetHits = (NSInteger)acc.SampleOffsetCount();')}")
-    check(mm.count("self.runtimeResolve = acc.RequiresRuntimeResolve() ? 1 : 0;") == 2,
-          f"Sploit + RefreshOffsetSummary 应各有一处 runtimeResolve 赋值，实际 "
-          f"{mm.count('self.runtimeResolve = acc.RequiresRuntimeResolve() ? 1 : 0;')}")
+    # 第 39 轮：抽函数后 4 项赋值全文件只剩 1 处（在 ApplyOffsetCountersFromAccessor: 里）
+    check(mm.count("self.sampleOffsetHits = (NSInteger)acc->SampleOffsetCount();") == 1,
+          f"sampleOffsetHits 赋值应全文件仅 1 处（ApplyOffsetCountersFromAccessor 内），实际 "
+          f"{mm.count('self.sampleOffsetHits = (NSInteger)acc->SampleOffsetCount();')}")
+    check(mm.count("self.runtimeResolve = acc->RequiresRuntimeResolve() ? 1 : 0;") == 1,
+          f"runtimeResolve 赋值应全文件仅 1 处（ApplyOffsetCountersFromAccessor 内），实际 "
+          f"{mm.count('self.runtimeResolve = acc->RequiresRuntimeResolve() ? 1 : 0;')}")
+    check(mm.count("[self ApplyOffsetCountersFromAccessor:&acc];") == 2,
+          f"Sploit + RefreshOffsetSummary 应各调一次 ApplyOffsetCountersFromAccessor:，实际 "
+          f"{mm.count('[self ApplyOffsetCountersFromAccessor:&acc];')}")
+    check("- (void)ApplyOffsetCountersFromAccessor:(kernel::KernelStructAccessor*)acc;" in mm,
+          "AcqViewCntrlr.mm 缺 ApplyOffsetCountersFromAccessor: 的类扩展声明（第 39 轮）")
 
     # ---- 3. simulator ----
     check("OFFSET_FIELDS_USABLE = 19" in sim, "linux_simulator.py 缺 OFFSET_FIELDS_USABLE = 19")
@@ -288,10 +313,10 @@ def main():
     check("SAMPLE_GROUPS_RESOLVED = 0" in sim, "linux_simulator.py 缺 SAMPLE_GROUPS_RESOLVED = 0（第 36 轮）")
     check('property (nonatomic, assign) NSInteger sampleGroupResolved;' in h,
           "AcqViewCntrlr.h 缺 sampleGroupResolved 属性（第 36 轮）")
-    check("self.sampleGroupResolved = (NSInteger)acc.SampleGroupResolvedCount();" in mm,
-          "AcqViewCntrlr.mm 缺 sampleGroupResolved 赋值（第 36 轮）")
-    check(mm.count("self.sampleGroupResolved = (NSInteger)acc.SampleGroupResolvedCount();") == 2,
-          "Sploit + RefreshOffsetSummary 应各有一处 sampleGroupResolved 赋值（第 36 轮）")
+    check("self.sampleGroupResolved = (NSInteger)acc->SampleGroupResolvedCount();" in mm,
+          "AcqViewCntrlr.mm 缺 sampleGroupResolved 赋值（第 36 / 39 轮）")
+    check(mm.count("self.sampleGroupResolved = (NSInteger)acc->SampleGroupResolvedCount();") == 1,
+          "sampleGroupResolved 赋值应全文件仅 1 处（ApplyOffsetCountersFromAccessor 内，第 39 轮）")
     check("self.sampleGroupResolved = 0;" in mm,
           "RefreshOffsetSummary 缺 offsets 为空时 sampleGroupResolved 置 0 分支")
     od36 = func_body(mm, "ServerGetOffsetStatus")
@@ -381,6 +406,30 @@ def main():
           "test_1337_simulator.py 缺 profile17.device_name 端到端断言（第 38 轮）")
     check("device_name" in proto and "DEVICE_NAME_TABLE" in proto,
           "PROTOCOL 缺第 38 轮 device_name 随 --profile 的说明")
+
+    # ---- 3h. 第 39 轮：AcqViewCntrlr 偏移计数 4 项赋值收口到 ApplyOffsetCountersFromAccessor: ----
+    check("- (void)ApplyOffsetCountersFromAccessor:(kernel::KernelStructAccessor*)acc;" in mm,
+          "AcqViewCntrlr.mm 缺 ApplyOffsetCountersFromAccessor: 类扩展声明（第 39 轮）")
+    check("@interface AcqViewCntrlr_ ()" in mm,
+          "AcqViewCntrlr.mm 缺类扩展 @interface AcqViewCntrlr_ ()（第 39 轮）")
+    check(mm.count("[self ApplyOffsetCountersFromAccessor:&acc];") == 2,
+          f"Sploit + RefreshOffsetSummary 应各调一次 ApplyOffsetCountersFromAccessor:，实际 "
+          f"{mm.count('[self ApplyOffsetCountersFromAccessor:&acc];')}")
+    check(mm.count("self.usableOffsetFields = (NSInteger)acc->UsableFieldCount();") == 1,
+          "usableOffsetFields 赋值应全文件仅 1 处（第 39 轮）")
+    check(mm.count("self.sampleOffsetHits = (NSInteger)acc->SampleOffsetCount();") == 1,
+          "sampleOffsetHits 赋值应全文件仅 1 处（第 39 轮）")
+    check(mm.count("self.runtimeResolve = acc->RequiresRuntimeResolve() ? 1 : 0;") == 1,
+          "runtimeResolve 赋值应全文件仅 1 处（第 39 轮）")
+    check(mm.count("self.sampleGroupResolved = (NSInteger)acc->SampleGroupResolvedCount();") == 1,
+          "sampleGroupResolved 赋值应全文件仅 1 处（第 39 轮）")
+    check("acc.UsableFieldCount()" not in mm and "acc.SampleOffsetCount()" not in mm
+          and "acc.RequiresRuntimeResolve()" not in mm
+          and "acc.SampleGroupResolvedCount()" not in mm,
+          "AcqViewCntrlr.mm 仍残留旧的点号 acc. 取值（第 39 轮应全走 acc->）")
+    check("RefreshOffsetCountersFromAccessor" not in mm,
+          "AcqViewCntrlr.mm 出现了未约定的旧函数名 RefreshOffsetCountersFromAccessor")
+    check("第 39 轮" in mm, "AcqViewCntrlr.mm 缺第 39 轮注释")
 
     # PROTOCOL §1.3 取值对照
     check("iOS 主版本" in proto and "17 / 18 / 26" in proto,
