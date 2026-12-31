@@ -92,6 +92,17 @@ inline int NamedSampleIndex(const char* offset_key) {
     if (offset_key == nullptr) return -1;
     return SampleIndexForName(offset_key);
 }
+
+// ---- 第 47 轮：19 字段下标 → 80 表下标 的统一入口 ---------------------------
+//   SampleIndexForField 自身已对 field_index < 0 / >= 19 / 无同名键 返回 -1；
+//   三个字段级入口（SampleOffsetForField / ReadSampleFieldU64 / ReadSampleFieldU32）
+//   原先各自写 `int idx = SampleIndexForField(field_index); if (idx < 0) return 0/false;`，
+//   本轮收口成直接传 FieldSampleIndex(field_index)：
+//     SampleOffset(-1) == 0（idx < 0 守卫）→ SampleOffsetForField 返回 0
+//     ReadSampleU64/ReadSampleU32(base, -1, out) → 偏移 0 → ReadAtOffset 早退 false
+inline int FieldSampleIndex(int field_index) {
+    return SampleIndexForField(field_index);
+}
 } // namespace
 
 KernelStructAccessor::KernelStructAccessor(IKernelMemory* km, IOffsetProvider* off)
@@ -411,24 +422,18 @@ bool KernelStructAccessor::RequiresRuntimeResolve() const {
 
 // field_index → 80 表下标 → SampleOffset(idx)；无同名键 / 越界 / 未命中 → 0
 uint64_t KernelStructAccessor::SampleOffsetForField(int field_index) const {
-    int idx = SampleIndexForField(field_index);
-    if (idx < 0) return 0;
-    return SampleOffset(idx);
+    return SampleOffset(FieldSampleIndex(field_index));
 }
 
 // 按 19 字段下标读样本 U64（走 ReadSampleU64）；无同名键 → false
 bool KernelStructAccessor::ReadSampleFieldU64(uint64_t base, int field_index, uint64_t* out) const {
-    int idx = SampleIndexForField(field_index);
-    if (idx < 0) return false;
-    return ReadSampleU64(base, idx, out);
+    return ReadSampleU64(base, FieldSampleIndex(field_index), out);
 }
 
 // 第 30 轮：按 19 字段下标读样本 U32（走 ReadSampleU32）；无同名键 → false
 //   4 字节字段用（如 field 3 = kXpfProcPid → off_proc_p_pid，8 字节读会短读失败）
 bool KernelStructAccessor::ReadSampleFieldU32(uint64_t base, int field_index, uint32_t* out) const {
-    int idx = SampleIndexForField(field_index);
-    if (idx < 0) return false;
-    return ReadSampleU32(base, idx, out);
+    return ReadSampleU32(base, FieldSampleIndex(field_index), out);
 }
 
 // 该字段对应的样本键是否命中（0/1）；无同名键 / off_ == nullptr / 越界 → 0

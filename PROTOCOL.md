@@ -187,6 +187,15 @@
 > `bool WriteLabelFields(const kernel::KernelStructAccessor& acc, uint64_t ucred, const uint64_t in[2])`
 > （`ucred == 0` → false；2 个 setter 全都尝试，全部成功才 true）。`BackupLabel` 的
 > `label_backed_ = ok_s || ok_a` 改为 `label_backed_ = n > 0`（等价）。语义与返回值逐项不变。
+>
+> 第 47 轮（实现收口，不改协议输出）：`KernelStructAccessor` 的 3 个字段级入口
+> （`SampleOffsetForField` / `ReadSampleFieldU64` / `ReadSampleFieldU32`）原先各自写
+> `int idx = SampleIndexForField(field_index); if (idx < 0) return 0/false;`，本轮把「19 字段下标 →
+> 80 表下标」抽成匿名命名空间 `int FieldSampleIndex(int field_index)`（直接转 `SampleIndexForField`，
+> 其自身对 `field_index < 0 / >= 19` / 无同名键 返回 -1），三个方法改为直接传
+> `FieldSampleIndex(field_index)`：`SampleOffset(-1) == 0`（`idx < 0` 守卫）→ `SampleOffsetForField`
+> 返回 0；`ReadSampleU64/ReadSampleU32(base, -1, out)` → 偏移 0 → `ReadAtOffset` 早退 false。
+> `SampleFieldResolved` 保留 `idx < 0 || idx >= 80` 的原守卫（语义不同，未并入）。语义与返回值逐项不变。
 
 ### 1.4 数据传输
 

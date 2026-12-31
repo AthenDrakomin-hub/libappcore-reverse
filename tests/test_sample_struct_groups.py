@@ -389,15 +389,13 @@ def main():
     check("UserOffsetStore::FieldSampleName(f)" in fb,
           "SampleFieldKeyedCount 未统计 FieldSampleName 非空个数")
 
-    # KernelStructAccessor 3 个新入口的守卫
+    # KernelStructAccessor 3 个新入口的守卫（第 47 轮：收口到 FieldSampleIndex）
     b = func_body(acc_cpp, "SampleOffsetForField")
-    check("SampleIndexForField(field_index)" in b and "idx < 0" in b and
-          "SampleOffset(idx)" in b,
-          "SampleOffsetForField 未走 SampleIndexForField → SampleOffset，或缺 idx 守卫")
+    check("SampleOffset(FieldSampleIndex(field_index))" in b,
+          "SampleOffsetForField 未走 FieldSampleIndex → SampleOffset（第 47 轮）")
     b = func_body(acc_cpp, "ReadSampleFieldU64")
-    check("SampleIndexForField(field_index)" in b and "idx < 0" in b and
-          "ReadSampleU64(base, idx, out)" in b,
-          "ReadSampleFieldU64 未走 SampleIndexForField → ReadSampleU64")
+    check("ReadSampleU64(base, FieldSampleIndex(field_index), out)" in b,
+          "ReadSampleFieldU64 未走 FieldSampleIndex → ReadSampleU64（第 47 轮）")
     b = func_body(acc_cpp, "SampleFieldResolved")
     check("off_ == nullptr" in b and "idx < 0 || idx >= 80" in b and
           "off_->SampleFieldFound(idx)" in b,
@@ -405,11 +403,21 @@ def main():
 
     # 第 30 轮：ReadSampleFieldU32（字段级 4 字节读）
     b = func_body(acc_cpp, "ReadSampleFieldU32")
-    check("SampleIndexForField(field_index)" in b and "idx < 0" in b and
-          "ReadSampleU32(base, idx, out)" in b,
-          "ReadSampleFieldU32 未走 SampleIndexForField → ReadSampleU32")
+    check("ReadSampleU32(base, FieldSampleIndex(field_index), out)" in b,
+          "ReadSampleFieldU32 未走 FieldSampleIndex → ReadSampleU32（第 47 轮）")
     check("ReadSampleFieldU32" in acc_h,
           "KernelStructAccessor.h 缺声明 ReadSampleFieldU32")
+
+    # 第 47 轮：FieldSampleIndex 共享骨架 + 反向（三函数体不再手写 SampleIndexForField / idx < 0）
+    fb = free_func_body(acc_cpp, "FieldSampleIndex")
+    check(fb != "", "找不到 FieldSampleIndex 共享骨架（第 47 轮）")
+    if fb:
+        check("SampleIndexForField(field_index)" in fb and "return " in fb,
+              "FieldSampleIndex 未走 SampleIndexForField 转发（第 47 轮）")
+    for nm in ("SampleOffsetForField", "ReadSampleFieldU64", "ReadSampleFieldU32"):
+        b = func_body(acc_cpp, nm)
+        check("SampleIndexForField(" not in b and "idx < 0" not in b,
+              f"{nm} 仍手写 SampleIndexForField / idx 守卫（应交给 FieldSampleIndex，第 47 轮）")
 
     # 第 31 轮：ReadSampleGroupU32（按结构组的 4 字节读，与 ReadSampleGroupU64 同构）
     # 第 40 轮：骨架并入 ReadSampleGroupImpl<uint32_t>
