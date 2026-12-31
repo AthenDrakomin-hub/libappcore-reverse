@@ -4,6 +4,21 @@
 #import "mcm/MCMLease.h"
 #import <Foundation/Foundation.h>
 
+// 第 89 轮：initWithClass: 与 enumerateIdentifiersForClass: 两处 classDir switch 收口。
+// extended=YES：覆盖 Temporary / Cache（initWithClass: 原 6 分支语义）；
+// extended=NO：Temporary / Cache 回落 default @"Data"（enumerateIdentifiersForClass: 原 4 分支语义）。
+static NSString* MCMClassDirForClass(MCMContainerClass cls, BOOL extended) {
+    switch (cls) {
+        case MCMContainerClassApplication: return @"Application";
+        case MCMContainerClassData: return @"Data/Application";
+        case MCMContainerClassGroup: return @"Data/Group";
+        case MCMContainerClassTemporary: if (extended) return @"Data/Temporary"; break;
+        case MCMContainerClassCache: if (extended) return @"Data/Caches"; break;
+        default: break;
+    }
+    return @"Data";
+}
+
 @implementation MCMLease
 
 - (instancetype)initWithClass:(MCMContainerClass)cls
@@ -19,15 +34,7 @@
 
         // 构造容器根路径
         NSString* base = @"/var/mobile/Containers";
-        NSString* classDir;
-        switch (cls) {
-            case MCMContainerClassApplication: classDir = @"Application"; break;
-            case MCMContainerClassData: classDir = @"Data/Application"; break;
-            case MCMContainerClassGroup: classDir = @"Data/Group"; break;
-            case MCMContainerClassTemporary: classDir = @"Data/Temporary"; break;
-            case MCMContainerClassCache: classDir = @"Data/Caches"; break;
-            default: classDir = @"Data"; break;
-        }
+        NSString* classDir = MCMClassDirForClass(cls, YES);
 
         if (group && group.length > 0) {
             _rootPath = [NSURL fileURLWithPath:[NSString stringWithFormat:@"%@/%@/%@", base, classDir, group]];
@@ -113,13 +120,7 @@
 - (NSArray<NSString*>*)enumerateIdentifiersForClass:(MCMContainerClass)cls {
     // 枚举指定类型的所有容器标识符
     NSString* base = @"/var/mobile/Containers";
-    NSString* classDir;
-    switch (cls) {
-        case MCMContainerClassApplication: classDir = @"Application"; break;
-        case MCMContainerClassData: classDir = @"Data/Application"; break;
-        case MCMContainerClassGroup: classDir = @"Data/Group"; break;
-        default: classDir = @"Data"; break;
-    }
+    NSString* classDir = MCMClassDirForClass(cls, NO);
 
     NSString* path = [base stringByAppendingPathComponent:classDir];
     NSFileManager* fm = [NSFileManager defaultManager];
