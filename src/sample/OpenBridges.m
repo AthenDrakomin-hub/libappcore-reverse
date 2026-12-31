@@ -5,6 +5,14 @@
 #import <sys/stat.h>
 #import <dlfcn.h>
 
+// 第 90 轮：loadRulesNamed:inBundle:error: 内 4 处 NSError 构造块收口。
+// 差异仅在 code（1/2/3/4）与 description 文案，domain 恒为 @"VarCleanBridge"。
+static NSArray* OBFailWithError(NSError** error, NSInteger code, NSString* description) {
+    if (error) *error = [NSError errorWithDomain:@"VarCleanBridge" code:code
+                                        userInfo:@{NSLocalizedDescriptionKey: description}];
+    return nil;
+}
+
 #pragma mark - VarCleanBridge
 
 @implementation VarCleanBridge
@@ -14,11 +22,7 @@
 + (NSArray<NSDictionary*>*)loadRulesNamed:(NSString*)name
                                  inBundle:(NSBundle*)bundle
                                     error:(NSError**)error {
-    if (name.length == 0) {
-        if (error) *error = [NSError errorWithDomain:@"VarCleanBridge" code:1
-                                            userInfo:@{NSLocalizedDescriptionKey: @"empty rule name"}];
-        return nil;
-    }
+    if (name.length == 0) return OBFailWithError(error, 1, @"empty rule name");
     NSBundle* b = bundle ?: [NSBundle mainBundle];
     NSString* path = nil;
     for (NSString* ext in @[@"plist", @"json"]) {
@@ -35,18 +39,9 @@
             }
         }
     }
-    if (!path) {
-        if (error) *error = [NSError errorWithDomain:@"VarCleanBridge" code:2
-                                            userInfo:@{NSLocalizedDescriptionKey:
-                                                       [NSString stringWithFormat:@"rules not found: %@", name]}];
-        return nil;
-    }
+    if (!path) return OBFailWithError(error, 2, [NSString stringWithFormat:@"rules not found: %@", name]);
     NSData* data = [NSData dataWithContentsOfFile:path];
-    if (!data) {
-        if (error) *error = [NSError errorWithDomain:@"VarCleanBridge" code:3
-                                            userInfo:@{NSLocalizedDescriptionKey: @"rules unreadable"}];
-        return nil;
-    }
+    if (!data) return OBFailWithError(error, 3, @"rules unreadable");
     NSError* perr = nil;
     id obj = [NSPropertyListSerialization propertyListWithData:data options:0 format:NULL error:&perr];
     if (!obj) {
@@ -63,9 +58,7 @@
         return @[d];
     }
     if ([obj isKindOfClass:[NSArray class]]) return obj;
-    if (error) *error = [NSError errorWithDomain:@"VarCleanBridge" code:4
-                                        userInfo:@{NSLocalizedDescriptionKey: @"unexpected rule format"}];
-    return nil;
+    return OBFailWithError(error, 4, @"unexpected rule format");
 }
 
 // + (BOOL)probePathExists:isDirectory:isSymlink:  （样本 imp=0x100004404）
