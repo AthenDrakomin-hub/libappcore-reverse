@@ -179,6 +179,14 @@ static NSString* const kShadowDpkgInstalledRule     = @"/Library/Shadow/Rulesets
 
 @end
 
+// 第 91 轮：isAddrExternal: / isAddrRestricted: 共用的低地址判定收口。
+// 返回 YES 表示 addr 为空或落在 < 4GB 低地址段（非有效目标地址），调用方直接 return NO。
+static BOOL ShadowAddrIsLowOrNull(const void* addr) {
+    if (!addr) return YES;
+    uintptr_t a = (uintptr_t)addr;
+    return a < 0x100000000ULL;
+}
+
 #pragma mark - Shadow
 
 @interface Shadow ()
@@ -276,17 +284,15 @@ static NSString* const kShadowDpkgInstalledRule     = @"/Library/Shadow/Rulesets
 }
 
 - (BOOL)isAddrExternal:(const void*)addr {
-    if (!addr) return NO;
+    if (ShadowAddrIsLowOrNull(addr)) return NO;
     uintptr_t a = (uintptr_t)addr;
     if (a >= 0x700000000000ULL && a < 0x800000000000ULL) return NO;  // 共享缓存区间
-    if (a < 0x100000000ULL) return NO;
     return YES;
 }
 
 - (BOOL)isAddrRestricted:(const void*)addr {
-    if (!addr) return NO;
+    if (ShadowAddrIsLowOrNull(addr)) return NO;
     uintptr_t a = (uintptr_t)addr;
-    if (a < 0x100000000ULL) return NO;
     // 指向受限路径的镜像名（如 /Library/Shadow 下的注入库）视为受限
     uint32_t count = _dyld_image_count();
     for (uint32_t i = 0; i < count; i++) {
