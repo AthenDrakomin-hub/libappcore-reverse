@@ -103,9 +103,9 @@ def test_static():
     check(base is not None, "基线文件可从 git show 5097dd2 取到")
     base_code = strip_comments(base or "")
 
-    # 行数：316 → 407
+    # 行数：316 → 407（第 102 轮接 ResolveGlobals 后 407 → 465）
     check(len(base.splitlines()) == 316, f"基线行数 316（实际 {len(base.splitlines())}）")
-    check(len(src.splitlines()) == 407, f"当前行数 407（实际 {len(src.splitlines())}）")
+    check(len(src.splitlines()) == 465, f"当前行数 465（实际 {len(src.splitlines())}）")
 
     # --- 1.1 helper 存在 + 形态 ---
     check("struct XpfResolveCache {" in code, "XpfResolveCache 结构体存在")

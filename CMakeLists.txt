@@ -18,6 +18,7 @@ set(SOURCES
     src/kernel/VersionedOffsetProvider.cpp
     src/kernel/VersionSupport.cpp          # 第 12 轮：iOS 15.0-26.0.99 版本/机型/build 支持矩阵
     src/kernel/XpfPatchfinder.cpp          # 第 13 轮：libxpf.dylib patchfinder 封装（iOS 17/18/26 运行时偏移解析）
+    src/kernel/KernelStructLayout.cpp      # 第 102 轮：XNU struct 布局反推 19 项偏移依据（5 项 ucred 候选 + 原因码）
     src/kernel/UserOffsetStore.cpp         # 第 13 轮：lara.offset.%s 用户持久化偏移（NSUserDefaults / CFPreferences）
     src/kernel/KernelStructAccessor.cpp    # 第 20 轮：IOffsetProvider 19 字段偏移 + 80 项样本偏移的统一消费入口
     src/kernel/SampleStructGroups.cpp      # 第 25 轮：80 项样本偏移（off_*）按 27 个内核结构分组

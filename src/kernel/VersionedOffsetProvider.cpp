@@ -168,6 +168,10 @@ struct XpfResolveCache {
     int resolved = 0;           // ResolveOffsetSet 命中项数
     uint64_t values[kXpfFieldCount] = {0};
     bool ok[kXpfFieldCount] = {false};
+    // 第 102 轮：ResolveGlobals 14 项（libxpf 全有字典名，与 19 字段的 18 个 nullptr 不同）
+    int global_resolved = 0;
+    uint64_t global_values[kXpfGlobalCount] = {0};
+    bool global_ok[kXpfGlobalCount] = {false};
 };
 
 XpfResolveCache& XpfCache() {
@@ -206,6 +210,16 @@ bool EnsureXpfResolved() {
         if (c.ok[i]) {
             printf("[+] RuntimeXpf: libxpf field[%d] = 0x%llx\n",
                    i, (unsigned long long)c.values[i]);
+        }
+    }
+    // 第 102 轮：ResolveGlobals 14 项（kGlobalItemNames 全非空 → 全部会真正走 _xpf_item_resolve）
+    c.global_resolved = pf.ResolveGlobals(c.dict, c.global_values, c.global_ok);
+    printf("[+] RuntimeXpf: libxpf resolved %d/%d global item(s)\n",
+           c.global_resolved, (int)kXpfGlobalCount);
+    for (int i = 0; i < (int)kXpfGlobalCount; i++) {
+        if (c.global_ok[i]) {
+            printf("[+] RuntimeXpf: libxpf global[%d] = 0x%llx\n",
+                   i, (unsigned long long)c.global_values[i]);
         }
     }
     return true;
@@ -260,6 +274,23 @@ public:
             if (xpf_applied_count_ > 0) {
                 printf("[+] RuntimeXpf: applied %d libxpf-resolved offset(s)\n", xpf_applied_count_);
             }
+
+            // 第 102 轮：ResolveGlobals 14 项接入（全局符号 / 结构尺寸）
+            //   与 19 字段不同：kGlobalItemNames 14 项全非空，全部真走 _xpf_item_resolve；
+            //   fake libxpf 实测命中 kXpfGlobalAllproc / proc.struct_size / vm_map.pmap /
+            //   mac_label_set 4 项。Allproc() 直接消费 kXpfGlobalAllproc。
+            xpf_global_resolved_count_ = xc.global_resolved;
+            for (int i = 0; i < (int)kXpfGlobalCount; i++) {
+                if (xc.global_ok[i]) {
+                    global_fields_[i] = xc.global_values[i];
+                    global_found_[i] = true;   // 第 102 轮：GlobalFieldFound() 的标记
+                    xpf_global_applied_count_++;
+                }
+            }
+            if (xpf_global_applied_count_ > 0) {
+                printf("[+] RuntimeXpf: applied %d libxpf-resolved global item(s)\n",
+                       xpf_global_applied_count_);
+            }
         }
 
         // 第 17 轮：样本全部 80 个 off_* 偏移键（:1312-1335 + :1365-1420）
@@ -299,8 +330,14 @@ public:
     uint32_t VMMapHdr() const override { return (uint32_t)fields_[kXpfVMMapHdr]; }
     uint32_t VMMapEntryLink() const override { return (uint32_t)fields_[kXpfVMMapEntryLink]; }
 
+    // 第 102 轮：14 项 globals 里没有 kernel text base / kernel slide 项（kGlobalItemNames 见
+    //   XpfPatchfinder.cpp：allproc / kernproc / rootvnode / pointer_mask / T1SZ_BOOT /
+    //   proc.struct_size / vm_map.pmap / thread.machine_contextData / machine_CpuDatap /
+    //   machine_kstackptr / thread.recover / mac_label_set / proc_apply_sandbox / exception_return）；
+    //   kernelSymbol.gVirtBase / gPhysBase 不在 14 项里且语义不是 text base → 不猜，仍为 0。
     uint64_t KernelTextBase() const override { return 0; }
-    uint64_t Allproc() const override { return 0; }
+    // 第 102 轮：kernelSymbol.allproc → 真值（ResolveGlobals 命中才非 0）
+    uint64_t Allproc() const override { return global_fields_[kXpfGlobalAllproc]; }
     uint64_t KernelSlide() const override { return 0; }
 
     int MajorVersion() const override { return major_; }
@@ -329,6 +366,22 @@ public:
     int XpfResolvedCount() const { return xpf_resolved_count_; }
     int XpfAppliedCount() const { return xpf_applied_count_; }
 
+    // 第 102 轮：ResolveGlobals 14 项的诊断 getter
+    //   XpfGlobalResolvedCount() : ResolveGlobals 命中项数（0..14）
+    //   XpfGlobalAppliedCount()  : 实际落进 global_fields_ 的项数
+    //   GlobalField(idx)         : 第 idx 项值（未命中 / 越界 = 0），顺序 = XpfGlobalField
+    //   GlobalFieldFound(idx)    : 第 idx 项是否解析成功
+    int XpfGlobalResolvedCount() const { return xpf_global_resolved_count_; }
+    int XpfGlobalAppliedCount() const { return xpf_global_applied_count_; }
+    uint64_t GlobalField(int idx) const {
+        if (idx < 0 || idx >= (int)kXpfGlobalCount) return 0;
+        return global_fields_[idx];
+    }
+    bool GlobalFieldFound(int idx) const {
+        if (idx < 0 || idx >= (int)kXpfGlobalCount) return false;
+        return global_found_[idx];
+    }
+
     // 第 17 轮：样本 80 个 off_* 偏移键（lara.offset.off_*）
     int SampleOverrideCount() const override { return sample_override_count_; }
     uint64_t SampleField(int idx) const override {
@@ -349,6 +402,11 @@ private:
     bool xpf_started_ = false;        // 第 100 轮：libxpf start 是否成功
     int xpf_resolved_count_ = 0;      // 第 100 轮：ResolveOffsetSet 命中项数
     int xpf_applied_count_ = 0;       // 第 100 轮：实际填进 fields_ 的解析项数（空位）
+    // 第 102 轮：ResolveGlobals 14 项（顺序 = XpfGlobalField）
+    int xpf_global_resolved_count_ = 0;
+    int xpf_global_applied_count_ = 0;
+    uint64_t global_fields_[kXpfGlobalCount] = {0};
+    bool global_found_[kXpfGlobalCount] = {false};
     uint64_t sample_fields_[kSampleFieldMax] = {0};
     bool sample_found_[kSampleFieldMax] = {false};
     int sample_override_count_ = 0;
