@@ -237,6 +237,18 @@ public:
             printf("[+] RuntimeXpf: loaded %d user-saved offset(s) (lara.offset.*)\n",
                    user_override_count_);
         }
+
+        // 第 17 轮：样本全部 80 个 off_* 偏移键（:1312-1335 + :1365-1420）
+        //   与上面 19 项同一存储前缀 lara.offset.<name>；
+        //   同名的 12 个字段在上面已经读回，这里把 80 项整表读出来供后续消费。
+        int sn = 0;
+        UserOffsetStore::SampleOffsetNames(&sn);
+        if (sn > (int)kSampleFieldMax) sn = (int)kSampleFieldMax;
+        sample_override_count_ = UserOffsetStore::LoadSampleOffsets(sample_fields_, sample_found_);
+        if (sample_override_count_ > 0) {
+            printf("[+] RuntimeXpf: loaded %d sample offset(s) (lara.offset.off_*, 80-key table)\n",
+                   sample_override_count_);
+        }
     }
 
     uint32_t ProcProcRO() const override { return (uint32_t)fields_[kXpfProcProcRO]; }
@@ -288,10 +300,26 @@ public:
         return fields_[idx];
     }
 
+    // 第 17 轮：样本 80 个 off_* 偏移键（lara.offset.off_*）
+    int SampleOverrideCount() const override { return sample_override_count_; }
+    uint64_t SampleField(int idx) const override {
+        if (idx < 0 || idx >= (int)kSampleFieldMax) return 0;
+        return sample_fields_[idx];
+    }
+    bool SampleFieldFound(int idx) const override {
+        if (idx < 0 || idx >= (int)kSampleFieldMax) return false;
+        return sample_found_[idx];
+    }
+
 private:
+    // 80 = kSampleOffsetNames 项数（UserOffsetStore.cpp，第 16 轮）
+    static const int kSampleFieldMax = 80;
     int major_;
     uint64_t fields_[kXpfFieldCount] = {0};
     int user_override_count_ = 0;
+    uint64_t sample_fields_[kSampleFieldMax] = {0};
+    bool sample_found_[kSampleFieldMax] = {false};
+    int sample_override_count_ = 0;
 };
 
 // ============================================================================

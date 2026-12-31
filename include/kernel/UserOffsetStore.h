@@ -86,6 +86,16 @@ public:
     //     - 本表 80 项是样本原串（一字不改），落地到 lara.offset.<name>。
     static const char* const* SampleOffsetNames(int* count);   // 80，样本出现顺序
 
+    // 19 个 IOffsetProvider 字段 → 80 项样本表里的同名键名（第 17 轮）
+    //   field_index 取 XpfOffsetField（kXpfProcProcRO=0 … kXpfVMMapEntryLink=18）
+    //   其中 12 项在样本里有同名键（返回样本原串），7 项是语义造名 → 返回 nullptr
+    //   （7 项: off_ucred_cr_uid/ruid/svuid/gid/groups、off_ipc_port_ip_rights/nsrequest）
+    static const char* FieldSampleName(int field_index);
+
+    // 样本里其余 3 个 lara 串（不是偏移键，原样常量，顺序 = 样本行号序，第 17 轮）
+    //   :1154 lara.log / :2228 com.lara.keychain / :2646 lara.keychainaks
+    static const char* const* LaraAuxKeys(int* count);
+
     // 批量读写「80 项样本偏移键」（自动加 lara.offset. 前缀）
     //   out_values / out_found 可为 nullptr；返回命中数
     static int LoadSampleOffsets(uint64_t* out_values, bool* out_found);

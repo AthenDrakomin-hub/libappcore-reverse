@@ -52,6 +52,16 @@ public:
     // 本偏移表是否为「运行时解析」占位表（iOS 17 / 18 / 26）
     // true 表示表内数值全为 0，真实偏移由 libxpf.dylib 的 patchfinder 从 kernelcache 解出
     virtual bool RequiresRuntimeResolve() const { return false; }
+
+    // ---- 样本 80 个 off_* 偏移键（第 17 轮）----------------------------------
+    // 只有 OffsetProviderRuntimeXpf（17/18/26）会读回 lara.offset.off_* 的 80 项，
+    // 其余硬编码表不读，默认返回 0 / false。
+    //   SampleOverrideCount() : 80 项里用户落盘后命中（有值）的个数
+    //   SampleField(idx)      : 第 idx 项（0..79，顺序 = 样本出现顺序）的值，未命中为 0
+    //   SampleFieldFound(idx) : 第 idx 项是否命中
+    virtual int SampleOverrideCount() const { return 0; }
+    virtual uint64_t SampleField(int idx) const { (void)idx; return 0; }
+    virtual bool SampleFieldFound(int idx) const { (void)idx; return false; }
 };
 
 } // namespace kernel

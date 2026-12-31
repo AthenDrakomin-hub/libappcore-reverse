@@ -371,6 +371,52 @@ int UserOffsetStore::SaveSampleOffsets(const uint64_t* values, const bool* has) 
     return saved;
 }
 
+// ---- 19 字段 → 80 项样本同名键（第 17 轮）-----------------------------------
+// 与 XpfOffsetField 同序（kXpfProcProcRO=0 … kXpfVMMapEntryLink=18）。
+// nullptr = 第 13 轮按语义造的名，样本里没有同名键（7 项）。
+static const char* const kFieldSampleNames[19] = {
+    "off_proc_p_proc_ro",                // kXpfProcProcRO
+    "off_proc_ro_p_ucred",               // kXpfProcROUcred
+    "off_proc_ro_pr_task",               // kXpfProcROTask
+    "off_proc_p_pid",                    // kXpfProcPid
+    "off_proc_p_list_le_next",           // kXpfProcListNext
+    nullptr,                             // kXpfUcredUID      （样本无 off_ucred_cr_uid）
+    nullptr,                             // kXpfUcredRUID     （样本无 off_ucred_cr_ruid）
+    nullptr,                             // kXpfUcredSVUID    （样本无 off_ucred_cr_svuid）
+    nullptr,                             // kXpfUcredGID      （样本无 off_ucred_cr_gid）
+    nullptr,                             // kXpfUcredGroups   （样本无 off_ucred_cr_groups）
+    "off_label_l_perpolicy_sandbox",     // kXpfLabelSandbox
+    "off_label_l_perpolicy_amfi",        // kXpfLabelAMFI
+    "off_task_itk_space",                // kXpfTaskItkSpace
+    "off_task_map",                      // kXpfTaskVMMap
+    "off_ipc_port_ip_kobject",           // kXpfIpcPortKObject
+    nullptr,                             // kXpfIpcPortRights     （样本无 off_ipc_port_ip_rights）
+    nullptr,                             // kXpfIpcPortNSRequests （样本无 off_ipc_port_ip_nsrequest）
+    "off_vm_map_hdr",                    // kXpfVMMapHdr
+    "off_vm_map_entry_links_next",       // kXpfVMMapEntryLink
+};
+
+const char* UserOffsetStore::FieldSampleName(int field_index) {
+    if (field_index < 0 || field_index >= 19) return nullptr;
+    return kFieldSampleNames[field_index];
+}
+
+// ---- 样本里其余 3 个 lara 串（不是偏移键，第 17 轮）-------------------------
+// 顺序 = 样本行号序。原串，一字不改。
+//   :1154 lara.log
+//   :2228 com.lara.keychain
+//   :2646 lara.keychainaks
+static const char* const kLaraAuxKeys[3] = {
+    "lara.log",            // :1154
+    "com.lara.keychain",   // :2228
+    "lara.keychainaks",    // :2646
+};
+
+const char* const* UserOffsetStore::LaraAuxKeys(int* count) {
+    if (count) *count = (int)(sizeof(kLaraAuxKeys) / sizeof(kLaraAuxKeys[0]));
+    return kLaraAuxKeys;
+}
+
 // ---- lara.* 全局键（样本 :1301-1308）----------------------------------------
 // 顺序: kernprocoff / allprocoff / rootvnodeoff / kernproc_size /
 //       mac_proc_enforce_off / t1sz_boot
