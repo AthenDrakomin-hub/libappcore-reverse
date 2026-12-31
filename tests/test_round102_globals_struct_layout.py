@@ -105,8 +105,8 @@ def test_static():
           f"基线 VersionedOffsetProvider.cpp 行数 407（实际 {len((base or '').splitlines())}）")
     check(len(src.splitlines()) == 545,
           f"当前 VersionedOffsetProvider.cpp 行数 545（第103轮后；实际 {len(src.splitlines())}）")
-    check(len(h.splitlines()) == 133, f"KernelStructLayout.h 行数 133（第103轮后；实际 {len(h.splitlines())}）")
-    check(len(kcpp.splitlines()) == 421, f"KernelStructLayout.cpp 行数 421（第103轮后；实际 {len(kcpp.splitlines())}）")
+    check(len(h.splitlines()) == 137, f"KernelStructLayout.h 行数 137（第104轮后；实际 {len(h.splitlines())}）")
+    check(len(kcpp.splitlines()) == 438, f"KernelStructLayout.cpp 行数 438（第104轮后；实际 {len(kcpp.splitlines())}）")
 
     # --- 1.1 ResolveGlobals 14 项接线（静态）---
     check("int global_resolved = 0;" in code, "XpfResolveCache 增 global_resolved")
