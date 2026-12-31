@@ -26,6 +26,16 @@ static void FormatKey(const char* key, char* out, size_t out_size) {
     snprintf(out, out_size, "%s%s", UserOffsetStore::KeyPrefix(), key);
 }
 
+#if defined(__APPLE__)
+// 第 78 轮：CFString 构造收口。LoadRaw / SaveRaw / RemoveRaw / LoadStringRaw /
+// SaveStringRaw / RemoveStringRaw 七处逐字同形的
+// `CFStringCreateWithCString(kCFAllocatorDefault, <str>, kCFStringEncodingUTF8)`
+// （6 处 full_key + 1 处 value）→ UOSMakeCFString(s)。语义逐项不变（原样转调，参数一致）。
+static CFStringRef UOSMakeCFString(const char* s) {
+    return CFStringCreateWithCString(kCFAllocatorDefault, s, kCFStringEncodingUTF8);
+}
+#endif
+
 static bool file_get(const char* path, const char* full_key, uint64_t* out) {
     if (!path || !*path) return false;
     FILE* f = fopen(path, "r");
@@ -122,8 +132,7 @@ bool UserOffsetStore::LoadRaw(const char* full_key, uint64_t* out, uint64_t fall
     }
 
 #if defined(__APPLE__)
-    CFStringRef cfKey = CFStringCreateWithCString(kCFAllocatorDefault, full_key,
-                                                  kCFStringEncodingUTF8);
+    CFStringRef cfKey = UOSMakeCFString(full_key);
     if (cfKey) {
         CFPropertyListRef val = CFPreferencesCopyAppValue(cfKey, kCFPreferencesAnyApplication);
         CFRelease(cfKey);
@@ -172,8 +181,7 @@ bool UserOffsetStore::SaveRaw(const char* full_key, uint64_t value) {
     if (!full_key || !*full_key) return false;
 
 #if defined(__APPLE__)
-    CFStringRef cfKey = CFStringCreateWithCString(kCFAllocatorDefault, full_key,
-                                                  kCFStringEncodingUTF8);
+    CFStringRef cfKey = UOSMakeCFString(full_key);
     long long n = (long long)value;
     CFNumberRef cfVal = CFNumberCreate(kCFAllocatorDefault, kCFNumberLongLongType, &n);
     if (cfKey && cfVal) {
@@ -201,8 +209,7 @@ bool UserOffsetStore::RemoveRaw(const char* full_key) {
     if (!full_key || !*full_key) return false;
 
 #if defined(__APPLE__)
-    CFStringRef cfKey = CFStringCreateWithCString(kCFAllocatorDefault, full_key,
-                                                  kCFStringEncodingUTF8);
+    CFStringRef cfKey = UOSMakeCFString(full_key);
     if (cfKey) {
         CFPreferencesSetAppValue(cfKey, nullptr, kCFPreferencesAnyApplication);
         CFPreferencesAppSynchronize(kCFPreferencesAnyApplication);
@@ -560,8 +567,7 @@ static bool file_set_str(const char* path, const char* full_key,
 bool UserOffsetStore::LoadStringRaw(const char* full_key, char* out, size_t out_size) {
     if (!full_key || !*full_key) return false;
 #if defined(__APPLE__)
-    CFStringRef cfKey = CFStringCreateWithCString(kCFAllocatorDefault, full_key,
-                                                  kCFStringEncodingUTF8);
+    CFStringRef cfKey = UOSMakeCFString(full_key);
     if (cfKey) {
         CFPropertyListRef val = CFPreferencesCopyAppValue(cfKey, kCFPreferencesAnyApplication);
         CFRelease(cfKey);
@@ -586,10 +592,8 @@ bool UserOffsetStore::SaveStringRaw(const char* full_key, const char* value) {
     if (!full_key || !*full_key) return false;
     if (!value) return RemoveStringRaw(full_key);
 #if defined(__APPLE__)
-    CFStringRef cfKey = CFStringCreateWithCString(kCFAllocatorDefault, full_key,
-                                                  kCFStringEncodingUTF8);
-    CFStringRef cfVal = CFStringCreateWithCString(kCFAllocatorDefault, value,
-                                                  kCFStringEncodingUTF8);
+    CFStringRef cfKey = UOSMakeCFString(full_key);
+    CFStringRef cfVal = UOSMakeCFString(value);
     if (cfKey && cfVal) {
         CFPreferencesSetAppValue(cfKey, cfVal, kCFPreferencesAnyApplication);
         CFPreferencesAppSynchronize(kCFPreferencesAnyApplication);
@@ -606,8 +610,7 @@ bool UserOffsetStore::SaveStringRaw(const char* full_key, const char* value) {
 bool UserOffsetStore::RemoveStringRaw(const char* full_key) {
     if (!full_key || !*full_key) return false;
 #if defined(__APPLE__)
-    CFStringRef cfKey = CFStringCreateWithCString(kCFAllocatorDefault, full_key,
-                                                  kCFStringEncodingUTF8);
+    CFStringRef cfKey = UOSMakeCFString(full_key);
     if (cfKey) {
         CFPreferencesSetAppValue(cfKey, nullptr, kCFPreferencesAnyApplication);
         CFPreferencesAppSynchronize(kCFPreferencesAnyApplication);
