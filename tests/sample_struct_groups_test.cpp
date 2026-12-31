@@ -19,7 +19,8 @@
 //      SampleFieldCount()==19 / SampleFieldKeyedCount()==12；
 //      12 项有同名键（下标 12,42,18,13,40,79,78,20,43,67,69,71）；
 //      7 项语义造名（field 5-9,15,16）→ SampleIndexForField==-1 / 组 nullptr；
-//      KernelStructAccessor：SampleOffsetForField / ReadSampleFieldU64 / SampleFieldResolved
+//      KernelStructAccessor：SampleOffsetForField / ReadSampleFieldU64 / ReadSampleFieldU32
+//      / SampleFieldResolved
 //
 // 可在 Linux 上编译运行（不需要 Darwin）：
 //   g++ -std=c++17 -O0 -Wall -Wextra -Iinclude tests/sample_struct_groups_test.cpp \
@@ -461,6 +462,25 @@ int main() {
     CHECK(KernelStructAccessor(&km, nullptr).SampleFieldResolved(0) == 0);
     CHECK(KernelStructAccessor(nullptr, nullptr).SampleFieldResolved(0) == 0);
     CHECK(KernelStructAccessor(nullptr, nullptr).ReadSampleFieldU64(BASE, 0, &fv) == false);
+
+    // ---- 8. 第 30 轮：ReadSampleFieldU32（字段级 4 字节读）----
+    uint32_t f32 = 0;
+    CHECK(acc.ReadSampleFieldU32(BASE, 3, &f32) && f32 == 4242);        // #13 off_proc_p_pid（4 字节）
+    CHECK(acc.ReadSampleFieldU32(BASE, 0, &f32) && f32 == 0x777000);    // #12 低 4 字节
+    CHECK(acc.ReadSampleFieldU32(BASE, 12, &f32) && f32 == 0xabc000);   // #20 低 4 字节
+    CHECK(!acc.ReadSampleFieldU32(BASE, 1, &f32));                      // #42 未命中
+    CHECK(!acc.ReadSampleFieldU32(BASE, 5, &f32));                      // 无同名键
+    CHECK(!acc.ReadSampleFieldU32(BASE, -1, &f32));
+    CHECK(!acc.ReadSampleFieldU32(BASE, 19, &f32));
+    CHECK(!acc.ReadSampleFieldU32(0, 3, &f32));                         // base == 0
+    CHECK(!acc.ReadSampleFieldU32(BASE, 3, nullptr));                   // out == nullptr
+    CHECK(!KernelStructAccessor(nullptr, &prov).ReadSampleFieldU32(BASE, 3, &f32));  // km == nullptr
+    CHECK(!KernelStructAccessor(&km, nullptr).ReadSampleFieldU32(BASE, 3, &f32));    // off_ == nullptr
+    // 无同名键 / 越界不产生读请求
+    int rc32_before = km.read_calls;
+    CHECK(!acc.ReadSampleFieldU32(BASE, 5, &f32));
+    CHECK(!acc.ReadSampleFieldU32(BASE, 19, &f32));
+    CHECK(km.read_calls == rc32_before);
 
     printf("[sample_struct_groups_test] checks=%d fails=%d\n", g_checks, g_fails);
     return g_fails == 0 ? 0 : 1;

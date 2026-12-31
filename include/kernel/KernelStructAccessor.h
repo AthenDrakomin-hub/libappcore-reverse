@@ -118,6 +118,7 @@ public:
     //   样本无同名键 → SampleIndexForField 为 -1 → 下面三个入口返回 0 / false。
     uint64_t SampleOffsetForField(int field_index) const;   // → SampleOffset(SampleIndexForField(field_index))
     bool ReadSampleFieldU64(uint64_t base, int field_index, uint64_t* out) const;
+    bool ReadSampleFieldU32(uint64_t base, int field_index, uint32_t* out) const;  // 第 30 轮：4 字节字段（如 proc_p_pid）
     int SampleFieldResolved(int field_index) const;         // 0/1（off_ 的 SampleFieldFound(idx)）
 
     // 19 字段里非 0 的个数（硬编码表 = 19，RuntimeXpf 占位表 = 0）

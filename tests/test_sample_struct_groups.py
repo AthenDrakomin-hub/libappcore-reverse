@@ -7,7 +7,7 @@
   2. src/kernel/SampleStructGroups.cpp：kGroups[27] 表 27 行、组名顺序 == 枚举顺序；
      27 个 kIdx* 下标数组从源码里解析出来，与 UserOffsetStore.cpp 的 kSampleOffsetNames[80]
      双向对拍：80 项全覆盖、无重复、无越界、每项名字以 "off_" + 组名 开头
-  3. KernelStructAccessor.h/.cpp：8 个方法（第 25 轮 5 个 + 第 29 轮 3 个）声明 + 实现 + 守卫存在
+  3. KernelStructAccessor.h/.cpp：9 个方法（第 25 轮 5 个 + 第 29 轮 3 个 + 第 30 轮 1 个）声明 + 实现 + 守卫存在
   4. 第 29 轮：kFieldSampleNames[19] 解析 → 12 项同名键 → 80 表下标对拍；
      7 项语义造名（field 5-9,15,16）→ 下标 -1 / 组 nullptr；函数体守卫
   5. CMakeLists.txt 已收录 src/kernel/SampleStructGroups.cpp
@@ -88,6 +88,8 @@ EXPECT_ACC_METHODS = [
     "SampleGroupResolved", "ReadSampleGroupU64",
     # 第 29 轮
     "SampleOffsetForField", "ReadSampleFieldU64", "SampleFieldResolved",
+    # 第 30 轮
+    "ReadSampleFieldU32",
 ]
 
 # 第 29 轮：19 字段（XpfOffsetField 序）→ 80 表下标（与 kFieldSampleNames[19] 对拍）
@@ -353,6 +355,14 @@ def main():
           "off_->SampleFieldFound(idx)" in b,
           "SampleFieldResolved 缺 off_/idx 守卫或未用 SampleFieldFound")
 
+    # 第 30 轮：ReadSampleFieldU32（字段级 4 字节读）
+    b = func_body(acc_cpp, "ReadSampleFieldU32")
+    check("SampleIndexForField(field_index)" in b and "idx < 0" in b and
+          "ReadSampleU32(base, idx, out)" in b,
+          "ReadSampleFieldU32 未走 SampleIndexForField → ReadSampleU32")
+    check("ReadSampleFieldU32" in acc_h,
+          "KernelStructAccessor.h 缺声明 ReadSampleFieldU32")
+
     # ---- 4. CMakeLists ----
     check("src/kernel/SampleStructGroups.cpp" in cmake,
           "CMakeLists.txt 未收录 src/kernel/SampleStructGroups.cpp")
@@ -388,7 +398,7 @@ def main():
         check(m is not None, f"C++ 单测输出缺统计行: {out[:200]}")
         if m:
             n, fcount = int(m.group(1)), int(m.group(2))
-            check(n >= 347, f"C++ 断言数 {n} < 347")
+            check(n >= 361, f"C++ 断言数 {n} < 361")
             check(fcount == 0, f"C++ 断言失败 {fcount} 条: {out[:400]}")
             check(r2.returncode == 0, f"C++ 单测退出码 {r2.returncode}")
 

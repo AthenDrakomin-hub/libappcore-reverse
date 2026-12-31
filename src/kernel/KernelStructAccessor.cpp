@@ -366,6 +366,14 @@ bool KernelStructAccessor::ReadSampleFieldU64(uint64_t base, int field_index, ui
     return ReadSampleU64(base, idx, out);
 }
 
+// 第 30 轮：按 19 字段下标读样本 U32（走 ReadSampleU32）；无同名键 → false
+//   4 字节字段用（如 field 3 = kXpfProcPid → off_proc_p_pid，8 字节读会短读失败）
+bool KernelStructAccessor::ReadSampleFieldU32(uint64_t base, int field_index, uint32_t* out) const {
+    int idx = SampleIndexForField(field_index);
+    if (idx < 0) return false;
+    return ReadSampleU32(base, idx, out);
+}
+
 // 该字段对应的样本键是否命中（0/1）；无同名键 / off_ == nullptr / 越界 → 0
 int KernelStructAccessor::SampleFieldResolved(int field_index) const {
     if (off_ == nullptr) return 0;
