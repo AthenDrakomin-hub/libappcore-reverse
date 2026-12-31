@@ -77,14 +77,19 @@ public:
     bool RequiresRuntimeResolve() const override { return runtime_resolve; }
     // 第 24 轮：80 项样本偏移命中数（AcqViewCntrlr 的 sample= 段取这个值）
     int SampleOverrideCount() const override { return sample_hits; }
+    // 第 36 轮：80 项样本偏移的逐项命中（samplegroups=<resolved>/27 靠它统计）
+    bool found[80] = {false};
+    bool SampleFieldFound(int idx) const override { return idx >= 0 && idx < 80 && found[idx]; }
 };
 
 // 与 AcqViewCntrlr::ServerGetOffsetStatus 相同的格式化：
 //   offsets=<usable>/19 sample=<hits>/80 runtime=<0|1>（第 27 轮追加 runtime=）
-static std::string OffsetStatusLine(int usable, int sample_hits, int runtime) {
-    char buf[128] = {0};
-    snprintf(buf, sizeof(buf), "offsets=%d/%d sample=%d/80 runtime=%d",
-             usable, KernelStructAccessor::TotalFieldCount(), sample_hits, runtime);
+//   第 36 轮追加 samplegroups=<resolved>/27（27 个样本结构分组里至少一项命中的组数）
+static std::string OffsetStatusLine(int usable, int sample_hits, int runtime, int sample_groups = 0) {
+    char buf[160] = {0};
+    snprintf(buf, sizeof(buf), "offsets=%d/%d sample=%d/80 runtime=%d samplegroups=%d/%d",
+             usable, KernelStructAccessor::TotalFieldCount(), sample_hits, runtime,
+             sample_groups, 27);
     return std::string(buf);
 }
 
@@ -100,23 +105,23 @@ int main() {
     CHECK(accNoMem.Memory() == nullptr);
     CHECK(accNoMem.Offsets() == &off);
     CHECK(accNoMem.UsableFieldCount() == 19);      // 只读 offset_ → 仍是 19
-    CHECK(OffsetStatusLine(accNoMem.UsableFieldCount(), accNoMem.SampleOffsetCount(), accNoMem.RequiresRuntimeResolve() ? 1 : 0) == "offsets=19/19 sample=0/80 runtime=0");
+    CHECK(OffsetStatusLine(accNoMem.UsableFieldCount(), accNoMem.SampleOffsetCount(), accNoMem.RequiresRuntimeResolve() ? 1 : 0) == "offsets=19/19 sample=0/80 runtime=0 samplegroups=0/27");
 
     // ---- 3. 占位表（全 0）→ 0，拼接 offsets=0/19 ----
     off.zero = true;
     CHECK(accNoMem.UsableFieldCount() == 0);
-    CHECK(OffsetStatusLine(accNoMem.UsableFieldCount(), accNoMem.SampleOffsetCount(), accNoMem.RequiresRuntimeResolve() ? 1 : 0) == "offsets=0/19 sample=0/80 runtime=0");
+    CHECK(OffsetStatusLine(accNoMem.UsableFieldCount(), accNoMem.SampleOffsetCount(), accNoMem.RequiresRuntimeResolve() ? 1 : 0) == "offsets=0/19 sample=0/80 runtime=0 samplegroups=0/27");
     off.zero = false;
     CHECK(accNoMem.UsableFieldCount() == 19);
 
     // ---- 4. 部分解析：task 2 项（ItkSpace/VMMap）抹 0 → 17；ipc_port 3 项抹 0 → 16；两组都抹 → 14 ----
     off.zero_task = true;
     CHECK(accNoMem.UsableFieldCount() == 17);
-    CHECK(OffsetStatusLine(accNoMem.UsableFieldCount(), accNoMem.SampleOffsetCount(), accNoMem.RequiresRuntimeResolve() ? 1 : 0) == "offsets=17/19 sample=0/80 runtime=0");
+    CHECK(OffsetStatusLine(accNoMem.UsableFieldCount(), accNoMem.SampleOffsetCount(), accNoMem.RequiresRuntimeResolve() ? 1 : 0) == "offsets=17/19 sample=0/80 runtime=0 samplegroups=0/27");
     off.zero_task = false;
     off.zero_ipc = true;
     CHECK(accNoMem.UsableFieldCount() == 16);
-    CHECK(OffsetStatusLine(accNoMem.UsableFieldCount(), accNoMem.SampleOffsetCount(), accNoMem.RequiresRuntimeResolve() ? 1 : 0) == "offsets=16/19 sample=0/80 runtime=0");
+    CHECK(OffsetStatusLine(accNoMem.UsableFieldCount(), accNoMem.SampleOffsetCount(), accNoMem.RequiresRuntimeResolve() ? 1 : 0) == "offsets=16/19 sample=0/80 runtime=0 samplegroups=0/27");
     off.zero_task = true;
     CHECK(accNoMem.UsableFieldCount() == 14);
     off.zero_task = false;
@@ -126,7 +131,7 @@ int main() {
     // ---- 5. offsets == nullptr → 0（不崩）----
     KernelStructAccessor accNoOff(nullptr, nullptr);
     CHECK(accNoOff.UsableFieldCount() == 0);
-    CHECK(OffsetStatusLine(accNoOff.UsableFieldCount(), accNoOff.SampleOffsetCount(), accNoOff.RequiresRuntimeResolve() ? 1 : 0) == "offsets=0/19 sample=0/80 runtime=0");
+    CHECK(OffsetStatusLine(accNoOff.UsableFieldCount(), accNoOff.SampleOffsetCount(), accNoOff.RequiresRuntimeResolve() ? 1 : 0) == "offsets=0/19 sample=0/80 runtime=0 samplegroups=0/27");
 
     // ---- 6. 同样的 counts 与 UsableFieldCount 无关内存；加一个非空 km 结果不变 ----
     //      （用一个空实现的内存桩确认「memory_ 不参与计数」）
@@ -151,10 +156,10 @@ int main() {
         CHECK(KernelStructAccessor(nullptr, &off).SampleOffsetCount() == 0);
         off.sample_hits = 5;
         CHECK(KernelStructAccessor(nullptr, &off).SampleOffsetCount() == 5);
-        CHECK(OffsetStatusLine(19, 5, 0) == "offsets=19/19 sample=5/80 runtime=0");
+        CHECK(OffsetStatusLine(19, 5, 0) == "offsets=19/19 sample=5/80 runtime=0 samplegroups=0/27");
         off.sample_hits = 80;
         CHECK(KernelStructAccessor(nullptr, &off).SampleOffsetCount() == 80);
-        CHECK(OffsetStatusLine(19, 80, 0) == "offsets=19/19 sample=80/80 runtime=0");
+        CHECK(OffsetStatusLine(19, 80, 0) == "offsets=19/19 sample=80/80 runtime=0 samplegroups=0/27");
         off.sample_hits = 0;
         CHECK(KernelStructAccessor(nullptr, &off).SampleOffsetCount() == 0);
         // off_ == nullptr → SampleOffsetCount() == 0（不崩）
@@ -180,7 +185,7 @@ int main() {
         CHECK(accNoMem.RequiresRuntimeResolve() == true);
         CHECK(OffsetStatusLine(accNoMem.UsableFieldCount(), accNoMem.SampleOffsetCount(),
                                accNoMem.RequiresRuntimeResolve() ? 1 : 0)
-              == "offsets=19/19 sample=0/80 runtime=1");
+              == "offsets=19/19 sample=0/80 runtime=1 samplegroups=0/27");
         // memory_ 不参与：带 km 的 accessor 与不带 km 的结论一致
         CHECK(accWithMem.RequiresRuntimeResolve() == true);
         // 与 19 项是否全 0 / 样本命中数无关（三个段互相独立）
@@ -191,7 +196,7 @@ int main() {
         CHECK(accNoMem.RequiresRuntimeResolve() == true);
         CHECK(OffsetStatusLine(accNoMem.UsableFieldCount(), accNoMem.SampleOffsetCount(),
                                accNoMem.RequiresRuntimeResolve() ? 1 : 0)
-              == "offsets=0/19 sample=3/80 runtime=1");
+              == "offsets=0/19 sample=3/80 runtime=1 samplegroups=0/27");
         off.zero = false;
         off.sample_hits = 0;
         off.runtime_resolve = false;
@@ -199,7 +204,40 @@ int main() {
         // 占位表回到 runtime=0 的整串
         CHECK(OffsetStatusLine(accNoMem.UsableFieldCount(), accNoMem.SampleOffsetCount(),
                                accNoMem.RequiresRuntimeResolve() ? 1 : 0)
-              == "offsets=19/19 sample=0/80 runtime=0");
+              == "offsets=19/19 sample=0/80 runtime=0 samplegroups=0/27");
+    }
+
+    // ---- 9. 第 36 轮：SampleGroupResolvedCount()（27 组里至少一项命中的组数）----
+    {
+        KernelStructAccessor a(nullptr, &off);
+        for (int i = 0; i < 80; i++) off.found[i] = false;
+        CHECK(a.SampleGroupResolvedCount() == 0);                       // 无命中 → 0
+        CHECK(KernelStructAccessor(nullptr, nullptr).SampleGroupResolvedCount() == 0);
+        // 只命中 idx 13（off_proc_p_pid → proc 组）→ 1 组
+        off.found[13] = true;
+        CHECK(a.SampleGroupResolvedCount() == 1);
+        // 再命中 idx 42（off_proc_ro_p_ucred → proc_ro 组）→ 2 组
+        off.found[42] = true;
+        CHECK(a.SampleGroupResolvedCount() == 2);
+        // 同组再落一项（idx 12 off_proc_p_proc_ro 仍属 proc 组）→ 仍 2 组（按组去重）
+        off.found[12] = true;
+        CHECK(a.SampleGroupResolvedCount() == 2);
+        // 80 项全命中 → 27 组全中
+        for (int i = 0; i < 80; i++) off.found[i] = true;
+        CHECK(a.SampleGroupResolvedCount() == 27);
+        for (int i = 0; i < 80; i++) off.found[i] = false;
+        // 与 usable 互相独立：zero（19 项全 0）时样本命中照样统计
+        off.zero = true;
+        off.found[0] = true;
+        CHECK(a.UsableFieldCount() == 0);
+        CHECK(a.SampleGroupResolvedCount() == 1);
+        off.zero = false;
+        off.found[0] = false;
+        CHECK(a.SampleGroupResolvedCount() == 0);
+        // 整串格式化：samplegroups=5/27
+        CHECK(OffsetStatusLine(19, 0, 0, 5) == "offsets=19/19 sample=0/80 runtime=0 samplegroups=5/27");
+        // 带样本命中数 + 组数 + runtime 的整串
+        CHECK(OffsetStatusLine(0, 80, 1, 27) == "offsets=0/19 sample=80/80 runtime=1 samplegroups=27/27");
     }
 
     printf("[status_offsets_test] checks=%d fails=%d\n", g_checks, g_fails);

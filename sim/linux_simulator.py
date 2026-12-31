@@ -43,19 +43,24 @@ OFFSET_FIELDS_USABLE = 19
 OFFSET_FIELDS_TOTAL = 19
 SAMPLE_OFFSET_HITS = 0
 SAMPLE_OFFSET_TOTAL = 80
+# 第 36 轮：27 个样本结构分组（SampleStructGroups）里命中的组数 / 总组数
+#   对应 kernel::KernelStructAccessor::SampleGroupResolvedCount() / SampleStructGroupCount()
+SAMPLE_GROUPS_RESOLVED = 0
+SAMPLE_GROUPS_TOTAL = 27
 # 第 27 轮：IOffsetProvider::RequiresRuntimeResolve() 的布尔镜像（0/1）
 #   0 = 硬编码偏移表（iOS 11–16）；1 = OffsetProviderRuntimeXpf 占位表（iOS 17/18/26）
 OFFSET_RUNTIME_RESOLVE = 0
 
-# 第 28 轮：按 iOS 主版本切换 status / version 的三段取值（与 VersionedOffsetProvider 对齐）：
-#   11–16     → 硬编码表（19 个字段偏移全非 0）          → offsets=19/19 sample=0/80 runtime=0
-#   17/18/26  → OffsetProviderRuntimeXpf 占位表（全 0）   → offsets=0/19  sample=0/80 runtime=1
-# 每项 = (usable, total, sample_hits, sample_total, runtime)
+# 第 28 轮：按 iOS 主版本切换 status / version 的取值（与 VersionedOffsetProvider 对齐）：
+#   11–16     → 硬编码表（19 个字段偏移全非 0）          → offsets=19/19 sample=0/80 runtime=0 samplegroups=0/27
+#   17/18/26  → OffsetProviderRuntimeXpf 占位表（全 0）   → offsets=0/19  sample=0/80 runtime=1 samplegroups=0/27
+# 第 36 轮：第 6 项 = samplegroups 的命中组数（两档都没有样本 off_* 落盘 → 恒 0/27）
+# 每项 = (usable, total, sample_hits, sample_total, runtime, sample_groups_resolved)
 OFFSET_PROFILE_TABLE = {}
 for _v in ("11", "12", "13", "14", "15", "16"):
-    OFFSET_PROFILE_TABLE[_v] = (19, 19, 0, 80, 0)
+    OFFSET_PROFILE_TABLE[_v] = (19, 19, 0, 80, 0, 0)
 for _v in ("17", "18", "26"):
-    OFFSET_PROFILE_TABLE[_v] = (0, 19, 0, 80, 1)
+    OFFSET_PROFILE_TABLE[_v] = (0, 19, 0, 80, 1, 0)
 DEFAULT_OFFSET_PROFILE = "15"
 
 
@@ -71,13 +76,15 @@ def resolve_offset_profile(profile=None):
 
 
 def offset_profile_values(profile=None):
-    """第 28 轮：按主版本取 (usable, total, sample_hits, sample_total, runtime)。"""
+    """第 28 轮：按主版本取 (usable, total, sample_hits, sample_total, runtime)。
+    第 36 轮：第 6 项 sample_groups_resolved（27 个样本结构分组里命中的组数）。"""
     return OFFSET_PROFILE_TABLE[resolve_offset_profile(profile)]
 
 
 def offset_status_line(profile=None):
-    u, t, sh, st, rt = offset_profile_values(profile)
-    return "offsets=%d/%d sample=%d/%d runtime=%d" % (u, t, sh, st, rt)
+    u, t, sh, st, rt, sg = offset_profile_values(profile)
+    return "offsets=%d/%d sample=%d/%d runtime=%d samplegroups=%d/%d" % (
+        u, t, sh, st, rt, sg, SAMPLE_GROUPS_TOTAL)
 
 
 # 第 32 轮：metadata 的 os_version / os_build 跟着 --profile 的主版本走
@@ -813,9 +820,11 @@ def selftest(root, upload_base=None, profile=None):
         checks.append({"cmd": name, "ok": bool(ok), "detail": detail})
 
     off_line = offset_status_line(profile)
-    add("status", off_line.count("=") == 3 and off_line.endswith(("runtime=0", "runtime=1")),
+    # 第 36 轮：四段（offsets / sample / runtime / samplegroups）共 4 个 "="
+    add("status", off_line.count("=") == 4 and off_line.endswith(("runtime=0 samplegroups=0/27",
+                                                                 "runtime=1 samplegroups=0/27")),
         "exploited " + off_line)
-    add("version", off_line.count("=") == 3, AGENT_VERSION + " " + off_line)
+    add("version", off_line.count("=") == 4, AGENT_VERSION + " " + off_line)
 
     meta = collect_metadata(root, profile)
     mj = json.loads(meta)

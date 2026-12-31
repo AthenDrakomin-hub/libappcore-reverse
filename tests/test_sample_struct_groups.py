@@ -92,6 +92,8 @@ EXPECT_ACC_METHODS = [
     "ReadSampleFieldU32",
     # 第 31 轮
     "ReadSampleGroupU32",
+    # 第 36 轮：27 组里至少一项命中的组数（samplegroups=<n>/27）
+    "SampleGroupResolvedCount",
 ]
 
 # 第 29 轮：19 字段（XpfOffsetField 序）→ 80 表下标（与 kFieldSampleNames[19] 对拍）

@@ -325,6 +325,29 @@ int KernelStructAccessor::SampleGroupResolved(const char* struct_name) const {
     return n;
 }
 
+// 第 36 轮：27 组里「至少有一项命中（SampleFieldFound）」的组数（0..27）
+//   口径与 SampleGroupResolved 一致：逐组走 SampleStructGroupAt(i) 的 indices，
+//   组内任一 idx 命中即计 1 组；off_ == nullptr → 0。
+int KernelStructAccessor::SampleGroupResolvedCount() const {
+    if (off_ == nullptr) return 0;
+    int n = 0;
+    const int gn = SampleStructGroupCount();
+    for (int g = 0; g < gn; g++) {
+        const SampleStructGroup* sg = SampleStructGroupAt(g);
+        if (sg == nullptr) continue;
+        bool hit = false;
+        for (int i = 0; i < sg->count; i++) {
+            int idx = sg->indices[i];
+            if (idx >= 0 && idx < 80 && off_->SampleFieldFound(idx)) {
+                hit = true;
+                break;
+            }
+        }
+        if (hit) n++;
+    }
+    return n;
+}
+
 // 把组内字段按 u64 依次读出（最多 max_count 项）；返回成功读出的个数
 int KernelStructAccessor::ReadSampleGroupU64(uint64_t base, const char* struct_name,
                                              uint64_t* out_values, bool* out_found,

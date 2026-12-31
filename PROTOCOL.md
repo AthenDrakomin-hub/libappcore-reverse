@@ -48,8 +48,8 @@
 | `filesystem` | 目标路径 (如 `/`) | tar.gz 二进制流 | 文件系统提取 |
 | `keychain` | 无 | XML 文本 | 钥匙串提取 |
 | `metadata` | 无 | JSON 文本 | 设备元数据 |
-| `status` | 无 | 纯文本 (`exploited` / `not_exploited`) + 空格 + `offsets=<usable>/19` + 空格 + `sample=<hits>/80` + 空格 + `runtime=<0|1>` | 设备状态 + 已解析偏移项数 + 是否需运行时解析 |
-| `version` | 无 | 纯文本 (`2.6.1`) + 空格 + `offsets=<usable>/19` + 空格 + `sample=<hits>/80` + 空格 + `runtime=<0|1>` | Agent 版本 + 已解析偏移项数 + 是否需运行时解析 |
+| `status` | 无 | 纯文本 (`exploited` / `not_exploited`) + 空格 + `offsets=<usable>/19` + 空格 + `sample=<hits>/80` + 空格 + `runtime=<0|1>` + 空格 + `samplegroups=<resolved>/27` | 设备状态 + 已解析偏移项数 + 是否需运行时解析 + 样本结构分组命中组数 |
+| `version` | 无 | 纯文本 (`2.6.1`) + 空格 + `offsets=<usable>/19` + 空格 + `sample=<hits>/80` + 空格 + `runtime=<0|1>` + 空格 + `samplegroups=<resolved>/27` | Agent 版本 + 已解析偏移项数 + 是否需运行时解析 + 样本结构分组命中组数 |
 | `upload` | 上传类型 (可选) | JSON 文本 | 触发远程上传到服务器 |
 | `memo` | 无 | XML 文本 | 备忘录提取 |
 | `sms` | 无 | XML 文本 | 短信提取 |
@@ -60,16 +60,24 @@
 
 > `walletkc` 是扩展示意命令（代码注释「全部 11 个命令 + walletkc 扩展」），不在旧版文档里，本轮补入。
 
-**`status` / `version` 后缀三段按 iOS 主版本的取值**（`VersionedOffsetProvider::SelectOffsetTable`）：
+**`status` / `version` 后缀四段按 iOS 主版本的取值**（`VersionedOffsetProvider::SelectOffsetTable`）：
 
-| iOS 主版本 | 偏移源 | `offsets=<usable>/19` | `sample=<hits>/80` | `runtime=<0|1>` |
-|---|---|---|---|---|
-| 11–16 | 硬编码表（19 个字段偏移全非 0） | `19/19` | `0/80`（无样本 off_* 落盘） | `0` |
-| 17 / 18 / 26 | `OffsetProviderRuntimeXpf` 占位表（全 0，待 libxpf patchfinder 填充） | `0/19` | `0/80` | `1` |
+| iOS 主版本 | 偏移源 | `offsets=<usable>/19` | `sample=<hits>/80` | `runtime=<0|1>` | `samplegroups=<resolved>/27` |
+|---|---|---|---|---|---|
+| 11–16 | 硬编码表（19 个字段偏移全非 0） | `19/19` | `0/80`（无样本 off_* 落盘） | `0` | `0/27` |
+| 17 / 18 / 26 | `OffsetProviderRuntimeXpf` 占位表（全 0，待 libxpf patchfinder 填充） | `0/19` | `0/80` | `1` | `0/27` |
 
 > `sim/linux_simulator.py` 用 `--profile <iOS 主版本>` 复现该对照：
-> `serve|selftest --profile 17.4` → `offsets=0/19 sample=0/80 runtime=1`；
-> 缺省 / `--profile 15` → `offsets=19/19 sample=0/80 runtime=0`（第 28 轮）。
+> `serve|selftest --profile 17.4` → `offsets=0/19 sample=0/80 runtime=1 samplegroups=0/27`；
+> 缺省 / `--profile 15` → `offsets=19/19 sample=0/80 runtime=0 samplegroups=0/27`（第 28 轮）。
+>
+> 第 36 轮：`status` / `version` 末尾再追加 `samplegroups=<resolved>/27` —— 27 个样本结构分组
+> （`kernel::SampleStructGroups`：thread / proc / proc_ro / ucred / task / … / label，共 27 组）里
+> 「至少有一项 `SampleFieldFound` 命中」的组数（`kernel::KernelStructAccessor::SampleGroupResolvedCount()`，
+> `AcqViewCntrlr.sampleGroupResolved`）。硬编码档与 RuntimeXpf 档都没有样本 `off_*` 落盘 → 两档均为 `0/27`；
+> 有样本时（如 17/18/26 经 `UserOffsetStore` 落盘）该值按实际命中组数据报。
+> `sim` 的 `OFFSET_PROFILE_TABLE` 每项由 5 元组扩成 6 元组 `(usable, total, sample_hits, sample_total, runtime, sample_groups_resolved)`，
+> 两档的第 6 项均为 0。
 >
 > 第 32 轮：`metadata` 的 `os_version` / `os_build` 也按同一 `--profile` 主版本取值
 > （`resolve_os_profile` → `OS_VERSION_TABLE`）：缺省 / `15` → `os_version=15.4.1` + `os_build=19E258`；

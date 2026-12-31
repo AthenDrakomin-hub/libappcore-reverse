@@ -34,6 +34,10 @@
 //   0 = 硬编码偏移表（iOS 11–16，静态可用）；1 = OffsetProviderRuntimeXpf 占位表（iOS 17/18/26，需运行时解析）。
 //   在 status / version 输出里以 `runtime=<0|1>` 暴露给训练端。
 @property (nonatomic, assign) NSInteger runtimeResolve;
+// 第 36 轮：27 个样本结构分组（SampleStructGroups）里「至少有一项命中」的组数，
+// 由 kernel::KernelStructAccessor::SampleGroupResolvedCount() 取回，
+// 在 status / version 输出里以 `samplegroups=<resolved>/27` 暴露给训练端。
+@property (nonatomic, assign) NSInteger sampleGroupResolved;
 
 // 视图加载
 - (void)viewDidLoad;

@@ -60,6 +60,8 @@ EXPECT_METHODS = [
     # 第 25 轮：按结构分组的样本偏移访问（SampleStructGroups.h）
     "SampleOffsetForName", "ReadSampleNamedU64", "ReadSampleNamedU32",
     "SampleGroupResolved", "ReadSampleGroupU64",
+    # 第 36 轮：27 组里至少一项命中的组数（samplegroups=<n>/27）
+    "SampleGroupResolvedCount",
     # 第 27 轮：IOffsetProvider::RequiresRuntimeResolve() 的转发
     "RequiresRuntimeResolve",
     # 第 29 轮：19 字段（XpfOffsetField 序）↔ 80 项样本偏移桥接
@@ -119,7 +121,7 @@ def main():
     check(impl == set(EXPECT_METHODS),
           f".cpp 方法集合与期望不符: 多 {sorted(impl - set(EXPECT_METHODS))} / "
           f"少 {sorted(set(EXPECT_METHODS) - impl)}")
-    check(len(EXPECT_METHODS) == 53, f"成员数应为 53，脚本内是 {len(EXPECT_METHODS)}")
+    check(len(EXPECT_METHODS) == 54, f"成员数应为 54，脚本内是 {len(EXPECT_METHODS)}")
 
     # ---- 2. 19 个偏移访问器全部被消费 + UsableFieldCount 顺序对拍 ----
     for g in OFFSET_GETTERS:

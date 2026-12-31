@@ -101,6 +101,10 @@ public:
     bool ReadSampleNamedU32(uint64_t base, const char* offset_key, uint32_t* out) const;
     // 该结构组在 80 表里已命中（SampleFieldFound）的项数；未知组名 / off_ == nullptr → 0
     int SampleGroupResolved(const char* struct_name) const;
+    // 第 36 轮：27 组里「至少有一项命中」的组数（0..27）。
+    //   AcqViewCntrlr 的 status / version 以 `samplegroups=<n>/27` 暴露该值。
+    //   off_ == nullptr / 无命中的组不计数 → 0。
+    int SampleGroupResolvedCount() const;
     // 把组内字段按 u64 依次读出（最多 max_count 项，按组表 indices 顺序）
     //   out_values[i] = 读到的值（失败为 0）；out_found[i] = 是否成功（可传 nullptr）
     //   返回成功读出的个数（未知组名 / max_count <= 0 → 0）

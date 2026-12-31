@@ -112,10 +112,10 @@ def main():
             return 1
 
         r = send_cmd(port, "status").decode()
-        check("status", r == "exploited offsets=19/19 sample=0/80 runtime=0", r)
+        check("status", r == "exploited offsets=19/19 sample=0/80 runtime=0 samplegroups=0/27", r)
 
         r = send_cmd(port, "version").decode()
-        check("version", r == "2.6.1 offsets=19/19 sample=0/80 runtime=0", r)
+        check("version", r == "2.6.1 offsets=19/19 sample=0/80 runtime=0 samplegroups=0/27", r)
 
         r = send_cmd(port, "metadata")
         meta = json.loads(r)
@@ -190,11 +190,11 @@ def main():
                   _L.resolve_offset_profile("17.4"), _L.resolve_offset_profile("iOS 18.2"),
                   _L.resolve_offset_profile("26"), _L.resolve_offset_profile(None),
                   _L.resolve_offset_profile("99.1")))
-        check("profile.line15", _L.offset_status_line("16.7") == "offsets=19/19 sample=0/80 runtime=0",
+        check("profile.line15", _L.offset_status_line("16.7") == "offsets=19/19 sample=0/80 runtime=0 samplegroups=0/27",
               _L.offset_status_line("16.7"))
-        check("profile.line17", _L.offset_status_line("17") == "offsets=0/19 sample=0/80 runtime=1",
+        check("profile.line17", _L.offset_status_line("17") == "offsets=0/19 sample=0/80 runtime=1 samplegroups=0/27",
               _L.offset_status_line("17"))
-        check("profile.line26", _L.offset_status_line("26.1") == "offsets=0/19 sample=0/80 runtime=1",
+        check("profile.line26", _L.offset_status_line("26.1") == "offsets=0/19 sample=0/80 runtime=1 samplegroups=0/27",
               _L.offset_status_line("26.1"))
 
         # ---- 第 32 轮：metadata 的 os_version / os_build 跟着 --profile 的主版本走 ----
@@ -257,9 +257,9 @@ def main():
         try:
             if wait_port(port2):
                 r = send_cmd(port2, "status").decode()
-                check("profile17.status", r == "exploited offsets=0/19 sample=0/80 runtime=1", r)
+                check("profile17.status", r == "exploited offsets=0/19 sample=0/80 runtime=1 samplegroups=0/27", r)
                 r = send_cmd(port2, "version").decode()
-                check("profile17.version", r == "2.6.1 offsets=0/19 sample=0/80 runtime=1", r)
+                check("profile17.version", r == "2.6.1 offsets=0/19 sample=0/80 runtime=1 samplegroups=0/27", r)
                 r = send_cmd(port2, "metadata")
                 m2 = json.loads(r)
                 check("profile17.metadata", m2.get("os_version") == "17.4"

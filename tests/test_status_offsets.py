@@ -114,8 +114,8 @@ def main():
         check("kernel::KernelStructAccessor::TotalFieldCount()" in od,
               "ServerGetOffsetStatus 未用 KernelStructAccessor::TotalFieldCount()")
         # 第 27 轮：runtime=%ld 段
-        check('@"offsets=%ld/%d sample=%ld/80 runtime=%ld"' in od,
-              'ServerGetOffsetStatus 缺 @"offsets=%ld/%d sample=%ld/80 runtime=%ld" 格式串')
+        check('@"offsets=%ld/%d sample=%ld/80 runtime=%ld samplegroups=%ld/27"' in od,
+              'ServerGetOffsetStatus 缺 @"offsets=%ld/%d sample=%ld/80 runtime=%ld samplegroups=%ld/27" 格式串')
         check("(long)self.runtimeResolve" in od,
               "ServerGetOffsetStatus 未取 self.runtimeResolve")
 
@@ -187,7 +187,7 @@ def main():
           "offset_status_line 仍残留第 27 轮的常量直填写法（第 28 轮应走 profile 表）")
     check("OFFSET_RUNTIME_RESOLVE = 0" in sim,
           "linux_simulator.py 缺 OFFSET_RUNTIME_RESOLVE = 0")
-    check('"offsets=%d/%d sample=%d/%d runtime=%d" % (' in sim,
+    check('"offsets=%d/%d sample=%d/%d runtime=%d samplegroups=%d/%d" % (' in sim,
           "offset_status_line 格式串不对（应为 offsets=%d/%d sample=%d/%d runtime=%d）")
     # 第 28 轮：offset_status_line 改为走 OFFSET_PROFILE_TABLE（参数化），不再直接引用旧的 4 个常量
     check("OFFSET_RUNTIME_RESOLVE)" not in sim,
@@ -203,18 +203,19 @@ def main():
     check('for _v in ("11", "12", "13", "14", "15", "16"):' in sim,
           "profile 表缺 11–16 硬编码档")
     check('for _v in ("17", "18", "26"):' in sim, "profile 表缺 17/18/26 RuntimeXpf 档")
-    check("OFFSET_PROFILE_TABLE[_v] = (19, 19, 0, 80, 0)" in sim,
-          "11–16 档取值应为 (19, 19, 0, 80, 0)")
-    check("OFFSET_PROFILE_TABLE[_v] = (0, 19, 0, 80, 1)" in sim,
-          "17/18/26 档取值应为 (0, 19, 0, 80, 1)")
+    check("OFFSET_PROFILE_TABLE[_v] = (19, 19, 0, 80, 0, 0)" in sim,
+          "11–16 档取值应为 (19, 19, 0, 80, 0, 0)（第 36 轮加 samplegroups 命中组数）")
+    check("OFFSET_PROFILE_TABLE[_v] = (0, 19, 0, 80, 1, 0)" in sim,
+          "17/18/26 档取值应为 (0, 19, 0, 80, 1, 0)")
     check("def resolve_offset_profile(profile=None):" in sim, "linux_simulator.py 缺 resolve_offset_profile")
     check("def offset_profile_values(profile=None):" in sim, "linux_simulator.py 缺 offset_profile_values")
     check("def offset_status_line(profile=None):" in sim,
           "offset_status_line 应带 profile 形参（第 28 轮）")
-    check("u, t, sh, st, rt = offset_profile_values(profile)" in sim,
+    check("u, t, sh, st, rt, sg = offset_profile_values(profile)" in sim,
           "offset_status_line 未走 offset_profile_values(profile)")
-    check('"offsets=%d/%d sample=%d/%d runtime=%d" % (u, t, sh, st, rt)' in sim,
-          "offset_status_line 格式串不对（第 28 轮）")
+    check('"offsets=%d/%d sample=%d/%d runtime=%d samplegroups=%d/%d" % (' in sim
+          and "u, t, sh, st, rt, sg, SAMPLE_GROUPS_TOTAL)" in sim,
+          "offset_status_line 格式串不对（第 36 轮：带 samplegroups=%d/%d）")
     check('p.add_argument("--profile", default="",' in sim,
           "serve 子命令缺 --profile 参数")
     check('p2.add_argument("--profile", default="",' in sim,
@@ -282,6 +283,49 @@ def main():
     check('"15": ("iPhone13,4", "D54pAP"),' in sim,
           "默认档 product/hardware 应为 iPhone13,4 / D54pAP")
 
+    # ---- 3e. 第 36 轮：status / version 追加 samplegroups=<resolved>/27 ----
+    check("SAMPLE_GROUPS_TOTAL = 27" in sim, "linux_simulator.py 缺 SAMPLE_GROUPS_TOTAL = 27（第 36 轮）")
+    check("SAMPLE_GROUPS_RESOLVED = 0" in sim, "linux_simulator.py 缺 SAMPLE_GROUPS_RESOLVED = 0（第 36 轮）")
+    check('property (nonatomic, assign) NSInteger sampleGroupResolved;' in h,
+          "AcqViewCntrlr.h 缺 sampleGroupResolved 属性（第 36 轮）")
+    check("self.sampleGroupResolved = (NSInteger)acc.SampleGroupResolvedCount();" in mm,
+          "AcqViewCntrlr.mm 缺 sampleGroupResolved 赋值（第 36 轮）")
+    check(mm.count("self.sampleGroupResolved = (NSInteger)acc.SampleGroupResolvedCount();") == 2,
+          "Sploit + RefreshOffsetSummary 应各有一处 sampleGroupResolved 赋值（第 36 轮）")
+    check("self.sampleGroupResolved = 0;" in mm,
+          "RefreshOffsetSummary 缺 offsets 为空时 sampleGroupResolved 置 0 分支")
+    od36 = func_body(mm, "ServerGetOffsetStatus")
+    check('samplegroups=%ld/27"' in od36, "ServerGetOffsetStatus 缺 samplegroups=%ld/27 段")
+    check("(long)self.sampleGroupResolved" in od36,
+          "ServerGetOffsetStatus 未取 self.sampleGroupResolved")
+    check("int SampleGroupResolvedCount() const;" in read("include/kernel/KernelStructAccessor.h"),
+          "KernelStructAccessor.h 缺 SampleGroupResolvedCount 声明（第 36 轮）")
+    check("KernelStructAccessor::SampleGroupResolvedCount(" in read("src/kernel/KernelStructAccessor.cpp"),
+          "KernelStructAccessor.cpp 缺 SampleGroupResolvedCount 实现（第 36 轮）")
+    check("SampleStructGroupCount()" in read("src/kernel/KernelStructAccessor.cpp") and "SampleStructGroupAt(" in read("src/kernel/KernelStructAccessor.cpp"),
+          "SampleGroupResolvedCount 未走 SampleStructGroupCount/SampleStructGroupAt")
+    check("SampleGroupResolvedCount" in read("tests/test_kernel_struct_accessor.py"),
+          "test_kernel_struct_accessor.py 缺 SampleGroupResolvedCount（第 36 轮）")
+    check('"offsets=%d/%d sample=%d/%d runtime=%d samplegroups=%d/%d" % (' in sim,
+          "offset_status_line 缺第 36 轮新格式串")
+    check("samplegroups=0/27" in sim, "sim 注释/自检缺 samplegroups=0/27")
+    check('off_line.count("=") == 4' in sim,
+          "selftest 的 off_line.count('=') 应为 4（第 36 轮四段）")
+    check("samplegroups=<resolved>/27" in proto,
+          "PROTOCOL 缺 samplegroups=<resolved>/27 说明（第 36 轮）")
+    check(proto.count("samplegroups=<resolved>/27") >= 2,
+          "PROTOCOL 里 samplegroups=<resolved>/27 应出现 >=2 次（status/version）")
+    check('r == "exploited offsets=19/19 sample=0/80 runtime=0 samplegroups=0/27"' in simtest,
+          "test_1337_simulator.py 的 status 断言未带 samplegroups（第 36 轮）")
+    check('r == "2.6.1 offsets=19/19 sample=0/80 runtime=0 samplegroups=0/27"' in simtest,
+          "test_1337_simulator.py 的 version 断言未带 samplegroups（第 36 轮）")
+    check('r == "exploited offsets=0/19 sample=0/80 runtime=1 samplegroups=0/27"' in simtest,
+          "test_1337_simulator.py 的 --profile 17.4 status 断言未带 samplegroups（第 36 轮）")
+    check('r == "2.6.1 offsets=0/19 sample=0/80 runtime=1 samplegroups=0/27"' in simtest,
+          "test_1337_simulator.py 的 --profile 17.4 version 断言未带 samplegroups（第 36 轮）")
+    check("SampleGroupResolvedCount" in read("tests/status_offsets_test.cpp"),
+          "status_offsets_test.cpp 缺 SampleGroupResolvedCount 断言（第 36 轮）")
+
     # PROTOCOL §1.3 取值对照
     check("iOS 主版本" in proto and "17 / 18 / 26" in proto,
           "PROTOCOL 缺 iOS 主版本 → 三段取值对照表")
@@ -293,13 +337,13 @@ def main():
           "PROTOCOL 缺 metadata os_version 随 --profile 变动的说明（第 32 轮）")
 
     # ---- 4. simulator 测试断言 ----
-    check('r == "exploited offsets=19/19 sample=0/80 runtime=0"' in simtest,
+    check('r == "exploited offsets=19/19 sample=0/80 runtime=0 samplegroups=0/27"' in simtest,
           "test_1337_simulator.py 的 status 断言未更新为带 offsets+sample+runtime 后缀")
-    check('r == "2.6.1 offsets=19/19 sample=0/80 runtime=0"' in simtest,
+    check('r == "2.6.1 offsets=19/19 sample=0/80 runtime=0 samplegroups=0/27"' in simtest,
           "test_1337_simulator.py 的 version 断言未更新为带 offsets+sample+runtime 后缀")
-    check('r == "exploited offsets=0/19 sample=0/80 runtime=1"' in simtest,
+    check('r == "exploited offsets=0/19 sample=0/80 runtime=1 samplegroups=0/27"' in simtest,
           "test_1337_simulator.py 缺 --profile 17.4 的 status 断言（第 28 轮）")
-    check('r == "2.6.1 offsets=0/19 sample=0/80 runtime=1"' in simtest,
+    check('r == "2.6.1 offsets=0/19 sample=0/80 runtime=1 samplegroups=0/27"' in simtest,
           "test_1337_simulator.py 缺 --profile 17.4 的 version 断言（第 28 轮）")
     check('_L.resolve_offset_profile("17.4") == "17"' in simtest,
           "test_1337_simulator.py 缺 resolve_offset_profile 表驱动断言")
