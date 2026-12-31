@@ -330,6 +330,28 @@
 > 反向断言无 LoadRaw/SaveRaw 直调 + Linux 探针真编译真跑 UserOffsetStore.cpp：文件内容带
 > lara.offset. 前缀、Save/Load/Remove/Has、6 项全量与部分 has 往返、4 项往返、nullptr 守卫）。
 > 读写语义与对外协议输出不变。
+>
+> 第 59 轮（实现收口，不改协议输出）：`src/permissions/MacDirtyCowPatcher.cpp` 两处收口。
+> ① 新增 `static kern_return_t remap_entry(vm_address_t* e0, vm_size_t obj_size, mach_port_t mem_entry,
+> vm_prot_t prot)`（体内 `return vm_map(mach_task_self(), e0, obj_size, 0, VM_FLAGS_FIXED |
+> VM_FLAGS_OVERWRITE, mem_entry, 0, FALSE, prot, prot, VM_INHERIT_DEFAULT);`），把 3 处仅 mem_entry
+> 与保护位不同的同形 `vm_map(...)` 调用收口：`switcheroo_thread` 的 RW 切换（`ctx->mem_entry_rw` +
+> `VM_PROT_READ|VM_PROT_WRITE`）/ RO 切换（`ctx->mem_entry_ro` + `VM_PROT_READ`）各 1 处、
+> `OverwriteReadOnlyPage` 第二页只读目标映射（`ctx.e0 = e2_fixed + ctx.obj_size` 之后，
+> `ctx.mem_entry_ro` + `VM_PROT_READ`）1 处；全文件 `vm_map(` 只剩 helper 内 1 处。
+> ② 新增 `static void release_race_context(RaceContext& ctx, vm_address_t e5, bool has_ro, bool has_rw)`
+> （`if (has_rw) mach_port_deallocate(mach_task_self(), ctx.mem_entry_rw); if (has_ro)
+> mach_port_deallocate(mach_task_self(), ctx.mem_entry_ro); if (e5) vm_deallocate(mach_task_self(), e5,
+> ctx.obj_size);`，顺序固定 rw → ro → e5），把 `OverwriteReadOnlyPage` 4 个失败返回点 + 收尾清理的
+> 重复释放收口：RO entry 失败 → `(ctx, e5, false, false)`；`vm_allocate tmp` 失败 → `(ctx, e5, true, false)`；
+> RW entry 失败（先保留 `vm_deallocate(tmp_addr)`）→ `(ctx, e5, true, false)`；`pthread_create` 失败 →
+> `(ctx, e5, true, true)`；收尾 → `(ctx, e5, true, true)`。全文件 `mach_port_deallocate` 只剩 helper 内 2 处。
+> 新增 `tests/test_macdirtycow_helpers.py`（77 断言：两 helper 签名与体内形态 + `vm_map` 11 个实参逐项 +
+> 释放顺序 rw→ro→e5 + 全文件 `vm_map(`/`mach_port_deallocate(` 计数 + `switcheroo_thread` 2 处 /
+> `OverwriteReadOnlyPage` 1 处 `remap_entry(` + 5 处 `release_race_context(` 各 flag 组合与 printf 配对 +
+> 反向断言 OverwriteReadOnlyPage 内无直调 + tmp_addr/e2/e2_fixed 释放数照原 + Linux 探针抽两 helper 原文
+> 配 Mach stub 真编译真跑：vm_map 11 实参（flags/object/prot 三重）与 4 种 (has_ro,has_rw) 组合 +
+> e5==0 / 全 false 序列）。漏洞利用语义与对外协议输出不变。
 
 ### 1.4 数据传输
 
