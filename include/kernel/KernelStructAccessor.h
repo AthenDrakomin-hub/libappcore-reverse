@@ -88,6 +88,21 @@ public:
     bool ReadSampleU32(uint64_t base, int idx, uint32_t* out) const;
     int SampleOffsetCount() const { return off_ ? off_->SampleOverrideCount() : 0; }
 
+    // ---- 按结构分组的样本偏移访问（第 25 轮，见 kernel/SampleStructGroups.h）----
+    // 80 项 off_* 键按 27 个内核结构分组（thread/proc/proc_ro/ucred/task/.../label），
+    // 这里给出「按键名 / 按结构名」两个入口，免得调用方硬记 80 表下标。
+    // SampleOffsetForName("off_proc_p_pid") == SampleOffset(13)
+    uint64_t SampleOffsetForName(const char* offset_key) const;
+    bool ReadSampleNamedU64(uint64_t base, const char* offset_key, uint64_t* out) const;
+    bool ReadSampleNamedU32(uint64_t base, const char* offset_key, uint32_t* out) const;
+    // 该结构组在 80 表里已命中（SampleFieldFound）的项数；未知组名 / off_ == nullptr → 0
+    int SampleGroupResolved(const char* struct_name) const;
+    // 把组内字段按 u64 依次读出（最多 max_count 项，按组表 indices 顺序）
+    //   out_values[i] = 读到的值（失败为 0）；out_found[i] = 是否成功（可传 nullptr）
+    //   返回成功读出的个数（未知组名 / max_count <= 0 → 0）
+    int ReadSampleGroupU64(uint64_t base, const char* struct_name,
+                           uint64_t* out_values, bool* out_found, int max_count) const;
+
     // 19 字段里非 0 的个数（硬编码表 = 19，RuntimeXpf 占位表 = 0）
     int UsableFieldCount() const;
     // 字段总数（IOffsetProvider 的 19 个偏移访问器）

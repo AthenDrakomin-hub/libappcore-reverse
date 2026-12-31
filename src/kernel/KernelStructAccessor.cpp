@@ -6,6 +6,7 @@
 //   - base == 0 或 addr == 0 → 无效地址 → 直接返回 false
 //   - 读成功判据：IKernelMemory::Read 返回字节数 == 期望长度（Write 同理）
 #include "kernel/KernelStructAccessor.h"
+#include "kernel/SampleStructGroups.h"   // 第 25 轮：80 项样本偏移按结构分组
 
 namespace kernel {
 
@@ -282,6 +283,54 @@ bool KernelStructAccessor::ReadSampleU32(uint64_t base, int idx, uint32_t* out) 
     if (!ReadBytes(km_, base + off, &v, sizeof(v))) return false;
     *out = v;
     return true;
+}
+
+// ---- 按结构分组的样本偏移访问（第 25 轮）----------------------------------
+uint64_t KernelStructAccessor::SampleOffsetForName(const char* offset_key) const {
+    if (offset_key == nullptr) return 0;
+    return SampleOffset(SampleIndexForName(offset_key));
+}
+
+bool KernelStructAccessor::ReadSampleNamedU64(uint64_t base, const char* offset_key, uint64_t* out) const {
+    if (offset_key == nullptr) return false;
+    return ReadSampleU64(base, SampleIndexForName(offset_key), out);
+}
+
+bool KernelStructAccessor::ReadSampleNamedU32(uint64_t base, const char* offset_key, uint32_t* out) const {
+    if (offset_key == nullptr) return false;
+    return ReadSampleU32(base, SampleIndexForName(offset_key), out);
+}
+
+// 该结构组在 80 表里已命中的项数（未知组名 / off_ == nullptr → 0）
+int KernelStructAccessor::SampleGroupResolved(const char* struct_name) const {
+    if (off_ == nullptr || struct_name == nullptr) return 0;
+    const SampleStructGroup* g = FindSampleStructGroup(struct_name);
+    if (g == nullptr) return 0;
+    int n = 0;
+    for (int i = 0; i < g->count; i++) {
+        int idx = g->indices[i];
+        if (idx >= 0 && idx < 80 && off_->SampleFieldFound(idx)) n++;
+    }
+    return n;
+}
+
+// 把组内字段按 u64 依次读出（最多 max_count 项）；返回成功读出的个数
+int KernelStructAccessor::ReadSampleGroupU64(uint64_t base, const char* struct_name,
+                                             uint64_t* out_values, bool* out_found,
+                                             int max_count) const {
+    if (struct_name == nullptr || max_count <= 0) return 0;
+    const SampleStructGroup* g = FindSampleStructGroup(struct_name);
+    if (g == nullptr) return 0;
+    int n = g->count < max_count ? g->count : max_count;
+    int ok = 0;
+    for (int i = 0; i < n; i++) {
+        uint64_t v = 0;
+        bool got = ReadSampleU64(base, g->indices[i], &v);
+        if (out_values != nullptr) out_values[i] = got ? v : 0;
+        if (out_found != nullptr) out_found[i] = got;
+        if (got) ok++;
+    }
+    return ok;
 }
 
 // 19 字段里非 0 的个数（硬编码表 = 19，RuntimeXpf 占位表未覆盖 = 0）

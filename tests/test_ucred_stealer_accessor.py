@@ -161,6 +161,7 @@ def main():
             str(ROOT / "src/permissions/KernelUcredStealer.cpp"),
             str(ROOT / "src/permissions/SecuritydFirstPath.cpp"),
             str(ROOT / "src/kernel/KernelStructAccessor.cpp"),
+            str(ROOT / "src/kernel/SampleStructGroups.cpp"),   # 第 25 轮
             str(ROOT / "src/kernel/XpfPatchfinder.cpp"),
             str(ROOT / "src/kernel/UserOffsetStore.cpp"),
             str(ROOT / "src/kernel/VersionSupport.cpp"),

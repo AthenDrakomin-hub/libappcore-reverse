@@ -20,6 +20,7 @@ set(SOURCES
     src/kernel/XpfPatchfinder.cpp          # 第 13 轮：libxpf.dylib patchfinder 封装（iOS 17/18/26 运行时偏移解析）
     src/kernel/UserOffsetStore.cpp         # 第 13 轮：lara.offset.%s 用户持久化偏移（NSUserDefaults / CFPreferences）
     src/kernel/KernelStructAccessor.cpp    # 第 20 轮：IOffsetProvider 19 字段偏移 + 80 项样本偏移的统一消费入口
+    src/kernel/SampleStructGroups.cpp      # 第 25 轮：80 项样本偏移（off_*）按 27 个内核结构分组
     src/kernel/CustomRWRealDeviceKernelMemory.cpp
     src/permissions/KernelUcredStealer.cpp
     src/permissions/SecuritydFirstPath.cpp  # 第 15 轮：iOS 17/18 securityd-first 拷贝路径阶段判定

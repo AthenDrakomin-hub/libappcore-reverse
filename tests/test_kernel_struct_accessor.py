@@ -55,6 +55,9 @@ EXPECT_METHODS = [
     "UcredOfProc", "TaskOfProc",
     "FindProcByPid", "WalkProcPids",
     "SampleOffset", "ReadSampleU64", "ReadSampleU32",
+    # 第 25 轮：按结构分组的样本偏移访问（SampleStructGroups.h）
+    "SampleOffsetForName", "ReadSampleNamedU64", "ReadSampleNamedU32",
+    "SampleGroupResolved", "ReadSampleGroupU64",
     "UsableFieldCount", "TotalFieldCount",
 ]
 
@@ -106,7 +109,7 @@ def main():
     check(impl == set(EXPECT_METHODS),
           f".cpp 方法集合与期望不符: 多 {sorted(impl - set(EXPECT_METHODS))} / "
           f"少 {sorted(set(EXPECT_METHODS) - impl)}")
-    check(len(EXPECT_METHODS) == 40, f"成员数应为 40，脚本内是 {len(EXPECT_METHODS)}")
+    check(len(EXPECT_METHODS) == 45, f"成员数应为 45，脚本内是 {len(EXPECT_METHODS)}")
 
     # ---- 2. 19 个偏移访问器全部被消费 + UsableFieldCount 顺序对拍 ----
     for g in OFFSET_GETTERS:
@@ -210,6 +213,7 @@ def main():
         f"-I{ROOT / 'include'}",
         str(TEST_CPP),
         str(ROOT / "src/kernel/KernelStructAccessor.cpp"),
+        str(ROOT / "src/kernel/SampleStructGroups.cpp"),   # 第 25 轮
         str(ROOT / "src/kernel/XpfPatchfinder.cpp"),
         str(ROOT / "src/kernel/UserOffsetStore.cpp"),
         str(ROOT / "src/kernel/VersionSupport.cpp"),

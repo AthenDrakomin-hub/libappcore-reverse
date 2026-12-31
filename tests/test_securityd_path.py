@@ -143,6 +143,7 @@ def main():
         "src/permissions/SecuritydFirstPath.cpp",
         "src/permissions/KernelUcredStealer.cpp",
         "src/kernel/KernelStructAccessor.cpp",   # 第 21 轮：KernelUcredStealer 迁到 accessor
+        "src/kernel/SampleStructGroups.cpp",     # 第 25 轮：80 项样本偏移按结构分组
         "src/kernel/VersionSupport.cpp",
         "src/kernel/UserOffsetStore.cpp",
         "-ldl", "-o", str(exe.relative_to(ROOT)),
