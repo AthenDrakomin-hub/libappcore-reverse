@@ -301,6 +301,18 @@
 > 三行数值 oracle 逐项 + static_assert + 查表函数形态 + 函数体 8 项赋值 + 反向断言 `switch (ios_major)`/
 > `case 14/15/16`/十六进制字面量已清 + Linux 探针抽原文真编译真跑 14/15/16 命中与 13/0/17/18/26/-1/100
 > 回落 16 行）。对外协议输出不变。
+>
+> 第 57 轮（实现收口，不改协议输出）：`src/exploit/OtherExploitStrategies.cpp` 的 7 个策略
+> `IsViable()` 原都是两行 `int major = detect_ios_major(); return major >= X && major <= Y;`
+> （CicutaVirosa / DarkSword 为 `major == 14` / `major == 16`）。本轮在 `detect_ios_major()` 之后新增
+> `static bool MajorRange(int min_major, int max_major)`（内部 `int major = detect_ios_major();
+> return major >= min_major && major <= max_major;`），7 处 `IsViable` 各改成一行转发：TimeWaste
+> `MajorRange(14, 15)`、StreetRace `(13, 15)`、BusySchedule `(14, 15)`、CicutaVirosa `(14, 14)`
+> （保留 `// iOS 14.0 - 14.3` 注释）、DanglingJoin `(14, 16)`、MadVM `(15, 16)`、DarkSword `(16, 16)`
+> （单版本判等即 min==max）。新增 `tests/test_other_exploit_viable.py`（44 断言：helper 形态 +
+> detect_ios_major 未改坏 + 7 区间 oracle 逐项 + 反向断言 IsViable 体内不再直调 detect_ios_major 与
+> major 比较 + 剥注释后全文件 `detect_ios_major();` 调用只剩 1 处 + Linux 探针抽 MajorRange 原文
+> 配 stub 真编译真跑，枚举 major 0..26 对 7 组区间逐点比对）。判定逻辑与对外协议输出不变。
 
 ### 1.4 数据传输
 
