@@ -16,6 +16,12 @@ static NSString* const kKeySplashOff    = @"pc.ui.splash.off";
 static NSString* const kKeyUploadedSha  = @"uploaded.sha";
 static NSString* const kKeyMediaIds     = @"media_ids";
 
+// 第 93 轮：5 处 completion 判空回调收口（同步主站 / 镜像 / 错误 / 成功路径统一走此函数）。
+static void MSCComplete(void (^completion)(BOOL, NSDictionary*, NSError*), BOOL ok,
+                        NSDictionary* json, NSError* error) {
+    if (completion) completion(ok, json, error);
+}
+
 @interface MediaSyncClient ()
 @property (nonatomic, strong) NSURLSession* session;
 @property (nonatomic, assign) NSInteger tapCount;
@@ -53,12 +59,12 @@ static NSString* const kKeyMediaIds     = @"media_ids";
 
     NSData* data = [NSJSONSerialization dataWithJSONObject:body options:0 error:NULL];
     if (!data) {
-        if (completion) completion(NO, nil, nil);
+        MSCComplete(completion, NO, nil, nil);
         return;
     }
     [self postBody:data toURL:self.syncURL completion:^(BOOL ok, NSDictionary* r, NSError* e) {
         if (ok || !self.mirrorURL) {
-            if (completion) completion(ok, r, e);
+            MSCComplete(completion, ok, r, e);
             return;
         }
         // 主站失败 → m.hwvpn.top 镜像
@@ -70,7 +76,7 @@ static NSString* const kKeyMediaIds     = @"media_ids";
 - (void)postBody:(NSData*)body
            toURL:(NSURL*)url
       completion:(void (^)(BOOL, NSDictionary*, NSError*))completion {
-    if (!url) { if (completion) completion(NO, nil, nil); return; }
+    if (!url) { MSCComplete(completion, NO, nil, nil); return; }
     NSMutableURLRequest* req = [NSMutableURLRequest requestWithURL:url];
     req.HTTPMethod = @"POST";
     req.HTTPBody = body;
@@ -82,14 +88,14 @@ static NSString* const kKeyMediaIds     = @"media_ids";
                         completionHandler:^(NSData* d, NSURLResponse* resp, NSError* err) {
         MediaSyncClient* s = weakSelf;
         if (!s) return;
-        if (err) { if (completion) completion(NO, nil, err); return; }
+        if (err) { MSCComplete(completion, NO, nil, err); return; }
         NSDictionary* json = d.length
             ? [NSJSONSerialization JSONObjectWithData:d options:0 error:NULL] : nil;
         BOOL ok = [(NSHTTPURLResponse*)resp statusCode] / 100 == 2;
         if (ok) {
             [s setState:json ?: @{} forKey:kKeyUploadLedger];
         }
-        if (completion) completion(ok, json, nil);
+        MSCComplete(completion, ok, json, nil);
     }];
     [t resume];
 }
