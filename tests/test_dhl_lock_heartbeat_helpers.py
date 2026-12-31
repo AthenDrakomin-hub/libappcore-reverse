@@ -75,8 +75,13 @@ def func_full(src, sig):
     return None
 
 
+# 基线 commit：第 71 轮（DHLockHeartbeat.m 本轮改动之前）。固定 hash 而非
+# HEAD，避免提交本轮改动后对拍基线漂移导致断言恒失败。
+BASE_COMMIT = "9e9fb2c"
+
+
 def git_head_file(path):
-    r = subprocess.run(["git", "show", f"HEAD:{path}"], cwd=ROOT,
+    r = subprocess.run(["git", "show", f"{BASE_COMMIT}:{path}"], cwd=ROOT,
                        capture_output=True, text=True)
     return r.stdout if r.returncode == 0 else None
 

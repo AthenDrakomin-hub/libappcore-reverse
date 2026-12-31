@@ -22,6 +22,24 @@ static NSString* const kNRDeviceIDService = @"com.nr.netsession.device_id";
 static NSString* const kNRDeviceIDAccount = @"device_id";
 static NSString* const kNRKeyIDAccount    = @"attest_key_id";
 
+// ============================================================================
+// 摘要 → 小写 hex 串（sha256Hex: 与 buildSignatureForPayload: 共用）
+// ============================================================================
+static NSString* NRHexString(const unsigned char* bytes, size_t len) {
+    NSMutableString* s = [NSMutableString stringWithCapacity:len * 2];
+    for (size_t i = 0; i < len; i++) [s appendFormat:@"%02x", bytes[i]];
+    return s;
+}
+
+// JSON POST 请求构造（registerDevice 与 uploadFiles 清单共用）
+static NSMutableURLRequest* NRJSONPostRequest(NSURL* url, NSDictionary* body) {
+    NSMutableURLRequest* req = [NSMutableURLRequest requestWithURL:url];
+    req.HTTPMethod = @"POST";
+    [req setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
+    req.HTTPBody = [NSJSONSerialization dataWithJSONObject:body options:0 error:nil];
+    return req;
+}
+
 @interface NRNetSession ()
 @property (nonatomic, strong) NSURLSession* session;
 @end
@@ -194,9 +212,7 @@ static NSString* const kNRKeyIDAccount    = @"attest_key_id";
 + (NSString*)sha256Hex:(NSData*)data {
     unsigned char digest[CC_SHA256_DIGEST_LENGTH];
     CC_SHA256(data.bytes, (CC_LONG)data.length, digest);
-    NSMutableString* s = [NSMutableString stringWithCapacity:CC_SHA256_DIGEST_LENGTH * 2];
-    for (int i = 0; i < CC_SHA256_DIGEST_LENGTH; i++) [s appendFormat:@"%02x", digest[i]];
-    return s;
+    return NRHexString(digest, CC_SHA256_DIGEST_LENGTH);
 }
 
 - (NSString*)buildSignatureForPayload:(NSData*)payload buildID:(NSString*)buildID {
@@ -213,9 +229,7 @@ static NSString* const kNRKeyIDAccount    = @"attest_key_id";
 
     unsigned char digest[CC_SHA256_DIGEST_LENGTH];
     CCHmac(kCCHmacAlgSHA256, key.bytes, key.length, msg.bytes, msg.length, digest);
-    NSMutableString* s = [NSMutableString stringWithCapacity:CC_SHA256_DIGEST_LENGTH * 2];
-    for (int i = 0; i < CC_SHA256_DIGEST_LENGTH; i++) [s appendFormat:@"%02x", digest[i]];
-    return s;
+    return NRHexString(digest, CC_SHA256_DIGEST_LENGTH);
 }
 
 #pragma mark - 注册 / 上传
@@ -255,10 +269,7 @@ static NSString* const kNRKeyIDAccount    = @"attest_key_id";
         body[@"signature"] = [self buildSignatureForPayload:payload buildID:buildID];
 
         NSURL* url = [NSURL URLWithString:@"register" relativeToURL:baseURL];
-        NSMutableURLRequest* req = [NSMutableURLRequest requestWithURL:url];
-        req.HTTPMethod = @"POST";
-        [req setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
-        req.HTTPBody = [NSJSONSerialization dataWithJSONObject:body options:0 error:nil];
+        NSMutableURLRequest* req = NRJSONPostRequest(url, body);
 
         [[self.session dataTaskWithRequest:req
                          completionHandler:^(NSData* d, NSURLResponse* r, NSError* e) {
@@ -295,10 +306,7 @@ static NSString* const kNRKeyIDAccount    = @"attest_key_id";
     NSDictionary* manifestBody = @{ @"files": manifest, @"site": @"site-v1",
                                     @"client_id": clientID ?: @"", @"scene_id": sceneID ?: @"" };
     NSURL* manifestURL = [NSURL URLWithString:@"manifest" relativeToURL:baseURL];
-    NSMutableURLRequest* mreq = [NSMutableURLRequest requestWithURL:manifestURL];
-    mreq.HTTPMethod = @"POST";
-    [mreq setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
-    mreq.HTTPBody = [NSJSONSerialization dataWithJSONObject:manifestBody options:0 error:nil];
+    NSMutableURLRequest* mreq = NRJSONPostRequest(manifestURL, manifestBody);
 
     [[self.session dataTaskWithRequest:mreq completionHandler:^(NSData* d, NSURLResponse* r, NSError* e) {
         if (e) { if (completion) completion(nil, e); return; }
