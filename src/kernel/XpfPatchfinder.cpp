@@ -40,6 +40,81 @@ static const char* const kOffsetItemNames[kXpfFieldCount] = {
     nullptr,                                  // kXpfVMMapEntryLink
 };
 
+// ----------------------------------------------------------------------------
+// 第 101 轮：19 字段的 libxpf 符号依据表（逐项，不猜）
+//   排查面（样本 samples/unpacked/Payload/OPEN.app/Frameworks/libxpf.dylib 实测）：
+//     · 79 个字典唯一名：kernelSymbol.* 60? / kernelStruct.* 7 / kernelConstant.* 7 / kernelGadget.* 11
+//       kernelStruct.* 7 项 = proc.struct_size、task.itk_space、vm_map.pmap、
+//       thread.machine_contextData / machine_CpuDatap / machine_kstackptr / recover
+//     · 158 个 _xpf_find_* 导出与 79 个名字一一对应（无 proc / ucred / ipc_port / vm_map_entry 系）
+//   实测计数（strings -a libxpf.dylib | grep -ci <k>）：
+//     ucred 0 · ipc_port 0 · vm_map_entry 0 · proc_ro 0 · p_pid 0 · p_ucred 0
+//     pr_task 0 · p_list 0 · l_perpolicy 0
+//   → 19 项里只有 idx 12（kXpfTaskItkSpace）有同义字典项，其余 18 项无 libxpf 依据
+//     （逐项原因：no-struct-field / no-struct-in-xpf / symbol-not-offset / sibling-field-only）。
+// ----------------------------------------------------------------------------
+static const XpfPatchfinder::OffsetItemSpec kOffsetItemSpecs[kXpfFieldCount] = {
+    {"off_proc_p_proc_ro", nullptr, nullptr, "no-struct-field",
+     "proc 结构在 libxpf 只有 kernelStruct.proc.struct_size（结构大小，非字段偏移）；无 p_proc_ro 项 / finder"},
+    {"off_proc_ro_p_ucred", nullptr, nullptr, "no-struct-field",
+     "proc_ro 结构在 libxpf 79 名里 0 次；无 p_ucred 项 / finder"},
+    {"off_proc_ro_pr_task", nullptr, nullptr, "no-struct-field",
+     "proc_ro 结构 0 次；无 pr_task 项 / finder"},
+    {"off_proc_p_pid", nullptr, nullptr, "no-struct-field",
+     "proc 只有 struct_size；无 p_pid 项；struct_size 不能换算字段偏移"},
+    {"off_proc_p_list_le_next", nullptr, nullptr, "no-struct-field",
+     "proc.p_list 在 libxpf 0 次；无 le_next 项 / finder"},
+    {"off_ucred_cr_uid", nullptr, nullptr, "no-struct-in-xpf",
+     "ucred 在 libxpf strings 出现 0 次（字典名 / finder 均无）"},
+    {"off_ucred_cr_ruid", nullptr, nullptr, "no-struct-in-xpf",
+     "ucred 0 次；无 cr_ruid 项"},
+    {"off_ucred_cr_svuid", nullptr, nullptr, "no-struct-in-xpf",
+     "ucred 0 次；无 cr_svuid 项"},
+    {"off_ucred_cr_gid", nullptr, nullptr, "no-struct-in-xpf",
+     "ucred 0 次；无 cr_gid 项"},
+    {"off_ucred_cr_groups", nullptr, nullptr, "no-struct-in-xpf",
+     "ucred 0 次；无 cr_groups 项"},
+    {"off_label_l_perpolicy_sandbox", nullptr, nullptr, "symbol-not-offset",
+     "libxpf 有 kernelSymbol.mac_label_set / proc_apply_sandbox：函数符号不是 label 字段偏移；l_perpolicy 0 次"},
+    {"off_label_l_perpolicy_amfi", nullptr, nullptr, "symbol-not-offset",
+     "同上；无 l_perpolicy_amfi 偏移项 / finder"},
+    {"off_task_itk_space", "kernelStruct.task.itk_space", "_xpf_find_task_itk_space", "direct",
+     "同义字典项（XpfPatchfinder.cpp kOffsetItemNames 第 12 项）+ 对应 finder 导出"},
+    {"off_task_map", nullptr, nullptr, "sibling-field-only",
+     "libxpf 只有 kernelStruct.vm_map.pmap（vm_map 内 pmap 字段），不是 task.map；无换算公式"},
+    {"off_ipc_port_ip_kobject", nullptr, nullptr, "no-struct-in-xpf",
+     "ipc_port 在 libxpf strings 出现 0 次（字典名 / finder 均无）"},
+    {"off_ipc_port_ip_rights", nullptr, nullptr, "no-struct-in-xpf",
+     "ipc_port 0 次；无 ip_rights 项"},
+    {"off_ipc_port_ip_nsrequest", nullptr, nullptr, "no-struct-in-xpf",
+     "ipc_port 0 次；无 ip_nsrequest 项"},
+    {"off_vm_map_hdr", nullptr, nullptr, "sibling-field-only",
+     "vm_map 结构只有 kernelStruct.vm_map.pmap 一项；无 hdr 字段项与换算依据"},
+    {"off_vm_map_entry_links_next", nullptr, nullptr, "no-struct-in-xpf",
+     "vm_map_entry 在 libxpf strings 出现 0 次；无 links.next 项"},
+};
+static_assert(sizeof(kOffsetItemSpecs) / sizeof(kOffsetItemSpecs[0]) == kXpfFieldCount,
+              "kOffsetItemSpecs 必须 19 条（与 XpfOffsetField 同序）");
+
+// 第 101 轮：19 字段表的未命中项逐项打符号依据（有字典名但解析失败 / 无字典名 → 原因码 + 说明）
+//   抽成独立 helper，由 ResolveNamesInto 以 tag 判别后调用：
+//   ResolveOffsetSet 保持「空指针守卫 + 两条 memset + 一行转调」的干净形态（第 62 轮重构口径）。
+static void LogOffsetGaps(int count, const bool* out_ok) {
+    if (!out_ok) return;
+    for (int i = 0; i < count && i < (int)kXpfFieldCount; i++) {
+        if (out_ok[i]) continue;
+        const char* sn = kOffsetItemSpecs[i].sample_name;
+        const char* item = kOffsetItemSpecs[i].xpf_item;
+        if (item) {
+            printf("[*] XpfPatchfinder: offset[%d] %s item '%s' resolve failed\n",
+                   i, sn, item);
+        } else {
+            printf("[*] XpfPatchfinder: offset[%d] %s no xpf symbol → %s (%s)\n",
+                   i, sn, kOffsetItemSpecs[i].reason_code, kOffsetItemSpecs[i].reason_text);
+        }
+    }
+}
+
 static const char* const kItemPrefixes[] = {
     "kernelSymbol.",
     "kernelStruct.",
@@ -215,6 +290,8 @@ static int ResolveNamesInto(XpfPatchfinder& pf, void* dict,
         }
     }
     printf("[*] XpfPatchfinder: %s → %d/%d\n", tag, resolved, count);
+    // 第 101 轮：19 字段表未命中项打符号依据（tag 判别只对 "resolve_offset_set" 生效）
+    if (tag && strcmp(tag, "resolve_offset_set") == 0) LogOffsetGaps(count, out_ok);
     return resolved;
 }
 
@@ -252,6 +329,22 @@ void XpfPatchfinder::Stop() {
 const char* const* XpfPatchfinder::OffsetItemNames(int* count) {
     if (count) *count = kXpfFieldCount;
     return kOffsetItemNames;
+}
+
+// 第 101 轮：19 字段的 libxpf 符号依据表（19 条，与 OffsetItemNames() 同序）
+const XpfPatchfinder::OffsetItemSpec* XpfPatchfinder::OffsetItemSpecs(int* count) {
+    if (count) *count = (int)kXpfFieldCount;
+    return kOffsetItemSpecs;
+}
+
+const char* XpfPatchfinder::OffsetItemReasonCode(int idx) {
+    if (idx < 0 || idx >= (int)kXpfFieldCount) return nullptr;
+    return kOffsetItemSpecs[idx].reason_code;
+}
+
+const char* XpfPatchfinder::OffsetItemReasonText(int idx) {
+    if (idx < 0 || idx >= (int)kXpfFieldCount) return nullptr;
+    return kOffsetItemSpecs[idx].reason_text;
 }
 
 const char* const* XpfPatchfinder::ItemPrefixes(int* count) {

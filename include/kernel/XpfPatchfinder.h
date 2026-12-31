@@ -66,6 +66,24 @@ public:
     // xpf 字典里与 IOffsetProvider 19 字段对应的项名（按 IOffsetProvider 顺序）
     static const char* const* OffsetItemNames(int* count);
 
+    // ---- 第 101 轮：19 字段的 libxpf 符号依据表（逐项，不猜）----
+    //   对 kOffsetItemNames 里 18 个 nullptr 项逐个排查 libxpf 的导出面：
+    //     · 79 个字典名（kernelSymbol.* / kernelStruct.* / kernelConstant.* / kernelGadget.*）
+    //     · 158 个 _xpf_find_<...> 导出（与 79 个名字一一对应）
+    //   有同义字典项 → xpf_item 非空、reason_code = "direct"；
+    //   无依据 → xpf_item = nullptr，reason_code 记缺口类别，reason_text 写明为什么不能换算。
+    struct OffsetItemSpec {
+        const char* sample_name;   // 与 UserOffsetStore::OffsetNames 同序（off_task_itk_space …）
+        const char* xpf_item;      // libxpf 字典项名（无依据 = nullptr），与 OffsetItemNames() 逐项一致
+        const char* xpf_finder;    // 对应 _xpf_find_<...> 导出名（无依据 = nullptr）
+        const char* reason_code;   // direct | no-struct-field | no-struct-in-xpf |
+                                   // symbol-not-offset | sibling-field-only
+        const char* reason_text;   // 中文依据 / 缺口说明
+    };
+    static const OffsetItemSpec* OffsetItemSpecs(int* count);   // 19 条
+    static const char* OffsetItemReasonCode(int idx);           // 越界返回 nullptr
+    static const char* OffsetItemReasonText(int idx);           // 越界返回 nullptr
+
     // xpf 字典的 4 类前缀（kernelSymbol/kernelStruct/kernelConstant/kernelGadget）
     static const char* const* ItemPrefixes(int* count);
 

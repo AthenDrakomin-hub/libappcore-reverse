@@ -107,6 +107,21 @@ public:
 };
 '''
 
+# 第 101 轮：ResolveNamesInto 在 tag == "resolve_offset_set" 时调 LogOffsetGaps（同 .cpp 内 static helper）。
+# 探针只抽 helper 原文，因此这里补一个同签名 stub，并记录入参供探针断言。
+GAP_STUB = r'''
+static int g_gap_log_calls = 0;
+static int g_gap_log_last_count = -1;
+static int g_gap_log_last_ok = -1;
+static void LogOffsetGaps(int count, const bool* out_ok) {
+    ++g_gap_log_calls;
+    g_gap_log_last_count = count;
+    int ok = 0;
+    if (out_ok) for (int i = 0; i < count; i++) if (out_ok[i]) ++ok;
+    g_gap_log_last_ok = ok;
+}
+'''
+
 PROBE = r'''
 static int fails = 0;
 static void chk(bool c, const char* msg) {
@@ -141,6 +156,10 @@ int main(void) {
         chk(vals[4] == 0xDEADULL, "i=4 未命中：vals 不动");
         chk(oks[5] == true && vals[5] == 0x1000ULL + strlen("kernelConstant.pointer_mask"), "i=5 命中值");
         chk(pf.last_dict == &fake_dict, "dict 透传给 ResolveItem");
+        // 第 101 轮：resolve_offset_set 的未解析原因打印只调一次，入参 (count, out_ok) 原样透传
+        chk(g_gap_log_calls == 1, "LogOffsetGaps 在 resolve_offset_set 时调 1 次");
+        chk(g_gap_log_last_count == 6, "LogOffsetGaps 收到 count=6");
+        chk(g_gap_log_last_ok == 6, "LogOffsetGaps 收到 out_ok 里 6 项为 true（case1 初值全 true，helper 只写命中项）");
     }
 
     // ---- 2. count = 0 → 0，不调 ResolveItem ----
@@ -279,7 +298,7 @@ def main():
         stub_cls = (STUB_CLASS if 'STUB_CLASS' in globals() else '')
         probe_src = (
             "#include <cstdint>\n#include <cstdio>\n#include <cstring>\n#include <cstddef>\n\n"
-            + stub_cls + "\n\n" + helper + "\n\n" + PROBE
+            + stub_cls + "\n\n" + GAP_STUB + "\n\n" + helper + "\n\n" + PROBE
         )
         probe.write_text(probe_src, encoding="utf-8")
         exe = SCRATCH / "xpf_patchfinder_refactor_probe"
