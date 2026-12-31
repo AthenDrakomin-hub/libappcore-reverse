@@ -26,6 +26,25 @@
 @property (nonatomic, strong) GrantRootViewController* alertRootVC;
 @end
 
+// 第 83 轮：showAlertInViewController: / showActionSheetInViewController: 两处逐字同形的
+// 9 行 [self showInViewController:...] 调起块（仅 preferredStyle 常量不同）
+// → 收口为文件内 static 函数 GrantShowStyled（cls 传 self，保持类方法多态语义）。
+static GrantViewController* GrantShowStyled(Class cls, UIViewController* vc, NSString* title,
+                                            NSString* message, UIAlertControllerStyle style,
+                                            NSString* cancelButtonTitle, NSString* destructiveButtonTitle,
+                                            NSArray* otherButtonTitles,
+                                            void (^tapBlock)(UIAlertAction*, NSInteger)) {
+    return [cls showInViewController:vc
+                           withTitle:title
+                             message:message
+                      preferredStyle:style
+                   cancelButtonTitle:cancelButtonTitle
+              destructiveButtonTitle:destructiveButtonTitle
+                   otherButtonTitles:otherButtonTitles
+   popoverPresentationControllerBlock:nil
+                            tapBlock:tapBlock];
+}
+
 @implementation GrantViewController
 
 - (void)dealloc {
@@ -127,15 +146,8 @@
                    destructiveButtonTitle:(NSString*)destructiveButtonTitle
                         otherButtonTitles:(NSArray*)otherButtonTitles
                                 tapBlock:(void (^)(UIAlertAction*, NSInteger))tapBlock {
-    return [self showInViewController:vc
-                            withTitle:title
-                              message:message
-                       preferredStyle:UIAlertControllerStyleAlert
-                    cancelButtonTitle:cancelButtonTitle
-               destructiveButtonTitle:destructiveButtonTitle
-                    otherButtonTitles:otherButtonTitles
-    popoverPresentationControllerBlock:nil
-                             tapBlock:tapBlock];
+    return GrantShowStyled(self, vc, title, message, UIAlertControllerStyleAlert,
+                           cancelButtonTitle, destructiveButtonTitle, otherButtonTitles, tapBlock);
 }
 
 + (instancetype)showActionSheetInViewController:(UIViewController*)vc
@@ -145,15 +157,8 @@
                          destructiveButtonTitle:(NSString*)destructiveButtonTitle
                               otherButtonTitles:(NSArray*)otherButtonTitles
                                       tapBlock:(void (^)(UIAlertAction*, NSInteger))tapBlock {
-    return [self showInViewController:vc
-                            withTitle:title
-                              message:message
-                       preferredStyle:UIAlertControllerStyleActionSheet
-                    cancelButtonTitle:cancelButtonTitle
-               destructiveButtonTitle:destructiveButtonTitle
-                    otherButtonTitles:otherButtonTitles
-    popoverPresentationControllerBlock:nil
-                             tapBlock:tapBlock];
+    return GrantShowStyled(self, vc, title, message, UIAlertControllerStyleActionSheet,
+                           cancelButtonTitle, destructiveButtonTitle, otherButtonTitles, tapBlock);
 }
 
 - (UIWindow*)alertWindow {
