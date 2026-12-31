@@ -169,6 +169,29 @@ const CandidateTable& CandTable() {
     return t;
 }
 
+// ============================================================================
+// 第 103 轮：候选验证状态表（进程级）
+//   初始：candidate → kVerifyUnverified，其余 → kVerifyNoCandidate
+//   AnchorCheck() 按 sample_name 比对锚点：一致 → Anchored，不一致 → Conflict
+//   VerifiedCount() 只统计 Anchored（未校验 / 冲突都不计入）
+// ============================================================================
+struct VerifyStateTable {
+    int state[KernelStructLayout::kFieldSourceCount];
+
+    VerifyStateTable() {
+        const CandidateTable& c = CandTable();
+        for (int i = 0; i < KernelStructLayout::kFieldSourceCount; i++) {
+            state[i] = c.ok[i] ? (int)KernelStructLayout::kVerifyUnverified
+                               : (int)KernelStructLayout::kVerifyNoCandidate;
+        }
+    }
+};
+
+VerifyStateTable& VState() {
+    static VerifyStateTable t;
+    return t;
+}
+
 } // namespace
 
 // ============================================================================
@@ -213,14 +236,186 @@ const char* KernelStructLayout::Status(int field_index) {
     return kFieldSources[field_index].status;
 }
 
+// ============================================================================
+// 第 103 轮：验证状态 + 锚点校验
+// ============================================================================
+const char* KernelStructLayout::VerifyStateName(int state) {
+    switch (state) {
+        case kVerifyNoCandidate: return "no-candidate";
+        case kVerifyUnverified: return "unverified";
+        case kVerifyAnchored: return "anchored";
+        case kVerifyConflict: return "conflict";
+        default: return nullptr;
+    }
+}
+
+int KernelStructLayout::AnchorCheck(const AnchorValue* anchors, int n, int* out_states) {
+    const CandidateTable& c = CandTable();
+    VerifyStateTable& vs = VState();
+    // 每次校验先回到初始状态（candidate → Unverified，其余 → NoCandidate）
+    for (int i = 0; i < kFieldSourceCount; i++) {
+        vs.state[i] = c.ok[i] ? (int)kVerifyUnverified : (int)kVerifyNoCandidate;
+    }
+    int anchored = 0;
+    if (anchors && n > 0) {
+        for (int i = 0; i < kFieldSourceCount; i++) {
+            if (!c.ok[i]) continue;   // 非 candidate 项不参与锚点校验
+            for (int j = 0; j < n; j++) {
+                if (!anchors[j].sample_name) continue;
+                if (strcmp(anchors[j].sample_name, kFieldSources[i].sample_name) != 0) continue;
+                vs.state[i] = (anchors[j].value == c.value[i]) ? (int)kVerifyAnchored
+                                                              : (int)kVerifyConflict;
+                break;   // 同名锚点只取第一条
+            }
+            if (vs.state[i] == kVerifyAnchored) anchored++;
+        }
+    }
+    if (out_states) {
+        for (int i = 0; i < kFieldSourceCount; i++) out_states[i] = vs.state[i];
+    }
+    return anchored;
+}
+
+int KernelStructLayout::VerifyStateOf(int field_index) {
+    if (field_index < 0 || field_index >= kFieldSourceCount) return kVerifyNoCandidate;
+    return VState().state[field_index];
+}
+
+int KernelStructLayout::UnverifiedCount() {
+    int n = 0;
+    for (int i = 0; i < kFieldSourceCount; i++) {
+        if (VState().state[i] == kVerifyUnverified) n++;
+    }
+    return n;
+}
+
+void KernelStructLayout::ResetVerifyState() {
+    const CandidateTable& c = CandTable();
+    VerifyStateTable& vs = VState();
+    for (int i = 0; i < kFieldSourceCount; i++) {
+        vs.state[i] = c.ok[i] ? (int)kVerifyUnverified : (int)kVerifyNoCandidate;
+    }
+}
+
+// ============================================================================
+// 第 103 轮任务 2：config-dependent 10 项的宏展开（不依赖 clang）
+//   与 tools/xnu_layout_expand.py 的 --tsv 输出逐项一致（测试对拍）。
+//   基线：arm64 (AAPCS64)、xnu-12377.121.6、RELEASE 内核
+//     __x86_64__ 未定义 → LCK_MTX_USE_ARCH 0（lock_types.h:267-271）
+//     DEVELOPMENT||DEBUG 未定义；OS_REFCNT_DEBUG 未定义；MACH_KERNEL_PRIVATE=1
+// ============================================================================
+static const KernelStructLayout::ConfigBranch
+    kConfigBranches[KernelStructLayout::kConfigBranchCount] = {
+    {"off_proc_p_proc_ro",
+     "arm64 __x86_64__=0; 只用 union/LIST_ENTRY 尺寸，不依赖 lck_mtx_t",
+     0x18, true,
+     "bsd_sys_proc_internal.h:271-277 union{LIST_ENTRY(proc) 16B; smr_node 16B}@0x00 + p_pptr 8B@0x10 -> p_proc_ro@0x18"},
+    {"off_proc_ro_p_ucred",
+     "__xnu_struct_group C++ 分支（bsd_sys_cdefs.h:1321-1334）：union 成员偏移同内层 struct",
+     0x28, true,
+     "bsd_sys_proc_ro.h:70-85 pr_proc 8B@0x00 + pr_task 8B@0x08 -> union@0x10; "
+     "p_uniqueid 8@+0x00 p_idversion 4@+0x08 p_orig_ppid 4@+0x0c p_orig_ppidversion 4@+0x10 "
+     "p_csflags 4@+0x14 p_ucred(SMR_POINTER 指针 8B align8)@+0x18 -> 0x10+0x18=0x28"},
+    {"off_proc_ro_pr_task",
+     "无条件（pr_proc / pr_task 都是裸指针）",
+     0x08, true,
+     "bsd_sys_proc_ro.h:74-76 pr_proc 8B@0x00 -> pr_task@0x08"},
+    {"off_proc_p_pid",
+     "arm64 LCK_MTX_USE_ARCH=0 -> lck_mtx_t=16B；CONFIG_PERSONAS/CONFIG_AUDIT 在 p_pid 之后不影响",
+     0x60, true,
+     "bsd_sys_proc_internal.h:271-290 union 16@0x00 p_pptr@0x10 p_proc_ro@0x18 "
+     "9x4B(p_ppid..p_sessionid)@0x20..0x44 pad@0x44 p_puniqueid 8B@0x48 "
+     "p_mlock(lck_mtx_t 16B, lock_mtx.h:69-76)@0x50 -> p_pid@0x60（硬编码表 iOS12-16=0x68，头版本差异）"},
+    {"off_proc_p_list_le_next",
+     "union 首成员即 p_list；LIST_ENTRY(proc)={le_next 8B, le_prev 8B}",
+     0x00, true,
+     "bsd_sys_proc_internal.h:272-273 p_list 在 struct proc 首址 0x00 -> le_next@0x00"
+     "（硬编码表 iOS12-16=0x08，差 8B，头版本差异，如实记录不改表）"},
+    {"off_task_map",
+     "DEVELOPMENT||DEBUG 为假（RELEASE）；OS_REFCNT_DEBUG 未定义 -> os_refcnt_t=4B",
+     0x28, true,
+     "osfmk_kern_task.h:220-243 lock(lck_mtx_t 16B)@0x00 ref_count(os_refcnt_t 4B, "
+     "libkern/os/refcnt_internal.h:4-9)@0x10 active/ipc_active/halting/message_app_suspended "
+     "4x1B@0x14 vtimers 4@0x18 loadTag 4@0x1c task_uniqueid 8B@0x20 -> map@0x28"},
+    {"off_ipc_port_ip_kobject",
+     "依赖 struct ipc_object / struct waitq / struct ipc_mqueue 三个未展开尺寸（阻断）",
+     0, false,
+     "ipc_object.h:220 位域跨 enum/uint8_t/bool 三种基类型，打包规则不手算；"
+     "waitq.h:272-316 WAITQ_FLAGS 位域 + hw_lck_ticket_t + priority_queue_sched_max 未展开"
+     "（头自带 WQ_OPAQUE_SIZE=40 只是 opaque 校验常量，不是字段偏移依据）；"
+     "ipc_mqueue.h:83-116 依赖 struct klist（bsd/sys/event.h 未抓）"},
+    {"off_ipc_port_ip_nsrequest",
+     "同 ip_kobject（xnu-12377 里二者同一个 union，ipc_port.h:162-166）",
+     0, false,
+     "ipc_port.h:162-166 ip_kobject / ip_nsrequest 同一 union -> 与 ip_kobject 同偏移；阻断点同上"},
+    {"off_vm_map_hdr",
+     "MACH_KERNEL_PRIVATE -> lck_rw_t 真定义；arm64 sizeof(lck_rw_t)=16（lock_rw.h:65 头注）",
+     0x10, true,
+     "osfmk_vm_vm_map_xnu.h:378-380 struct _vm_map{ lck_rw_t lock (16B, lock_rw.h:59-65); "
+     "struct vm_map_header hdr } -> hdr@0x10"},
+    {"off_vm_map_entry_links_next",
+     "VM_MAP_STORE_USE_RB 开关不影响 links（首字段早于 store）；prev:48|waiters:1 用 uintptr_t 单元 8B",
+     0x08, true,
+     "osfmk_vm_vm_map_xnu.h:168-169 + vm_map_store_internal.h:79-86 "
+     "vm_map_entry.links@0x00 -> vm_map_links{prev:48|waiters:1 8B@0x00; next 8B@0x08}"},
+};
+
+static_assert(sizeof(kConfigBranches) / sizeof(kConfigBranches[0]) ==
+              KernelStructLayout::kConfigBranchCount,
+              "kConfigBranches must have 10 entries (the 10 config-dependent field sources)");
+
+const KernelStructLayout::ConfigBranch* KernelStructLayout::ConfigBranches(int* count) {
+    if (count) *count = kConfigBranchCount;
+    return kConfigBranches;
+}
+
+bool KernelStructLayout::ConfigResolved(int field_index, uint64_t* out_value) {
+    // 参数是 kFieldSources 的 19 项下标（不是 kConfigBranches 的 10 项下标）；
+    // 只有 status == config-dependent 且 resolved == true 的项返回 true。
+    if (field_index < 0 || field_index >= kFieldSourceCount) return false;
+    if (strcmp(kFieldSources[field_index].status, "config-dependent") != 0) return false;
+    for (int i = 0; i < kConfigBranchCount; i++) {
+        if (strcmp(kConfigBranches[i].sample_name, kFieldSources[field_index].sample_name) != 0) {
+            continue;
+        }
+        if (!kConfigBranches[i].resolved) return false;
+        if (out_value) *out_value = kConfigBranches[i].value;
+        return true;
+    }
+    return false;
+}
+
+int KernelStructLayout::ConfigResolvedCount() {
+    int n = 0;
+    for (int i = 0; i < kConfigBranchCount; i++) {
+        if (kConfigBranches[i].resolved) n++;
+    }
+    return n;
+}
+
+const char* KernelStructLayout::ConfigCondition(int field_index) {
+    if (field_index < 0 || field_index >= kFieldSourceCount) return nullptr;
+    for (int i = 0; i < kConfigBranchCount; i++) {
+        if (strcmp(kConfigBranches[i].sample_name, kFieldSources[field_index].sample_name) == 0) {
+            return kConfigBranches[i].condition;
+        }
+    }
+    return nullptr;
+}
+
 int KernelStructLayout::VerifiedCount() {
-    // 候选值必须过 kernelcache 锚点校验才算 verified：
-    //   · 本机没有 iOS kernelcache 样本（全盘 find kernelcache / im4p 无结果）；
-    //   · libxpf 的 7 个 kernelStruct.* 锚点（proc.struct_size / task.itk_space /
-    //     thread.machine_contextData / machine_CpuDatap / machine_kstackptr / thread.recover /
-    //     vm_map.pmap）里没有 ucred 字段 → 5 个候选（ucred）也没有可对的锚点。
-    //   → 恒 0，候选不写进 IOffsetProvider。
-    return 0;
+    // 只统计 state == kVerifyAnchored 的项：
+    //   · 默认未调 AnchorCheck → 5 个 ucred 候选全是 Unverified → 0；
+    //   · 本机没有 iOS kernelcache 样本；libxpf 的 7 个 kernelStruct.* 锚点
+    //     （proc.struct_size / task.itk_space / thread.machine_contextData /
+    //     machine_CpuDatap / machine_kstackptr / thread.recover / vm_map.pmap）里没有
+    //     ucred 字段 → AnchorVerifyWithGlobals() 仍为 0；
+    //   · 只有 AnchorCheck() 拿到同名锚点并比对一致（如 kIosOffsetTables 的 4 项）才计入。
+    int n = 0;
+    for (int i = 0; i < kFieldSourceCount; i++) {
+        if (VState().state[i] == kVerifyAnchored) n++;
+    }
+    return n;
 }
 
 } // namespace kernel

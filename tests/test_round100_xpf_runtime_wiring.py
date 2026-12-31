@@ -105,7 +105,7 @@ def test_static():
 
     # 行数：316 → 407（第 102 轮接 ResolveGlobals 后 407 → 465）
     check(len(base.splitlines()) == 316, f"基线行数 316（实际 {len(base.splitlines())}）")
-    check(len(src.splitlines()) == 465, f"当前行数 465（实际 {len(src.splitlines())}）")
+    check(len(src.splitlines()) == 545, f"当前行数 545（第103轮后；实际 {len(src.splitlines())}）")
 
     # --- 1.1 helper 存在 + 形态 ---
     check("struct XpfResolveCache {" in code, "XpfResolveCache 结构体存在")
@@ -206,8 +206,8 @@ def test_static():
 
     # 基线里 XpfPatchfinder 只有 include（按 `XpfPatchfinder::` 命名空间限定形式计）
     check(base_code.count("XpfPatchfinder::") == 0, "基线 VOP 去掉注释后无 XpfPatchfinder:: 调用")
-    check(code.count("XpfPatchfinder::") == 2,
-          f"当前 VOP 有 2 处 XpfPatchfinder::（StoredKernelPath + Shared）（实际 {code.count('XpfPatchfinder::')}）")
+    check(code.count("XpfPatchfinder::") == 3,
+          f"当前 VOP 有 3 处 XpfPatchfinder::（StoredKernelPath + Shared + 第102轮 GlobalItemNames）（实际 {code.count('XpfPatchfinder::')}）")
     check("#include \"kernel/XpfPatchfinder.h\"" in src, "当前保留 XpfPatchfinder.h include")
 
     # --- 1.7 kOffsetItemNames 19 项仅 1 项非空 ---

@@ -1,0 +1,21 @@
+xnu-12377.121.6 (apple-oss-distributions/xnu) — 第 103 轮宏展开引用的头/源文件
+抓取日期 2026-12-31，raw.githubusercontent.com/apple-oss-distributions/xnu/xnu-12377.121.6/<path>
+文件名 = <path 用 _ 替换 />：
+
+6bab328310e9d4f9ff47f763f1fa8cf0000e25ce6be04a9743bf176ccdf94682  bsd_sys_cdefs.h  (1432 lines)
+d2ebbbb79330588c103e0384cfc9a45a220e2ca18827ad255af5864354f40544  bsd_sys_queue.h  (1014 lines)
+fea70a1fa908e1a39104cd009d03f38eb4c6f976f8ddf93d0f85ab0630edb38d  libkern_os_refcnt.h  (383 lines)
+382d52b4242d0d7db02b0402963f6e16ea634fc1d5b4f087eeb0c4a02e724eca  libkern_os_refcnt_internal.h  (493 lines)
+9e17da181e72144d27df4ce256988226bfef0e41c0744fc9ef6466f0844c2a32  osfmk_arm64_arm_vm_init.c  (2413 lines)
+a1eb04ef6e17b597fbfedc41ff84558dcda18768fdb4f59f0dda242f9267800e  osfmk_arm64_machine_routines.c  (3408 lines)
+6809e5bea8edbee9ca42f44732242fd1973cf77d4dc672a8ecb0b37c55c07600  osfmk_arm_machine_routines.h  (1541 lines)
+70d6a29054f14e0842bb9ee89a4a485cc149ba9a1b594159e259b4d36d72c35b  osfmk_ipc_ipc_mqueue.h  (213 lines)
+c3f7b76df80e0650bed6d913fa7de44f923a7d95f12f1e4bd199f60ae84ec162  osfmk_ipc_ipc_object.h  (603 lines)
+a8da79b2aefe1588216032c8075890fc12262f6314cc80dda8a183f203ca2548  osfmk_kern_circle_queue.h  (372 lines)
+ee789705fb8e27c96fd8f7c61536c3d20ec5206f55fd32d49f0d0737f739b84e  osfmk_kern_lock_mtx.h  (198 lines)
+e1365ee6b53942191f1be9dec04689c9621e0a197e2c9bd1e34357bac9b918e9  osfmk_kern_lock_rw.h  (792 lines)
+60069f45be62c7ed8407aa71d9b6deca91822103596813496f5bee9a338917e5  osfmk_kern_lock_types.h  (277 lines)
+22fcc280afe600720c7471a3203429069e6865f1299e1f21ed0c6a6a3efee4c0  osfmk_kern_queue.h  (1165 lines)
+3a43b50e194a553fca166c8e42f5768df8585d091968d0b1d819ff14e2c473c7  osfmk_kern_smr_types.h  (212 lines)
+9eb23e4d26837b7478fc1c5476033d268d411d05a74178501725eb2b87b573e0  osfmk_kern_waitq.h  (1126 lines)
+715d45f647df7d1b6b2312bd1f69673d896ad908956eebb1f1a481c1721ff32a  osfmk_vm_vm_map_store_internal.h  (193 lines)

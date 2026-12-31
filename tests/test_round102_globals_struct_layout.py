@@ -103,10 +103,10 @@ def test_static():
     check(base is not None, "基线 VersionedOffsetProvider.cpp 可从 git show a4d4857 取到")
     check(len((base or "").splitlines()) == 407,
           f"基线 VersionedOffsetProvider.cpp 行数 407（实际 {len((base or '').splitlines())}）")
-    check(len(src.splitlines()) == 465,
-          f"当前 VersionedOffsetProvider.cpp 行数 465（实际 {len(src.splitlines())}）")
-    check(len(h.splitlines()) == 77, f"KernelStructLayout.h 行数 77（实际 {len(h.splitlines())}）")
-    check(len(kcpp.splitlines()) == 226, f"KernelStructLayout.cpp 行数 226（实际 {len(kcpp.splitlines())}）")
+    check(len(src.splitlines()) == 545,
+          f"当前 VersionedOffsetProvider.cpp 行数 545（第103轮后；实际 {len(src.splitlines())}）")
+    check(len(h.splitlines()) == 133, f"KernelStructLayout.h 行数 133（第103轮后；实际 {len(h.splitlines())}）")
+    check(len(kcpp.splitlines()) == 421, f"KernelStructLayout.cpp 行数 421（第103轮后；实际 {len(kcpp.splitlines())}）")
 
     # --- 1.1 ResolveGlobals 14 项接线（静态）---
     check("int global_resolved = 0;" in code, "XpfResolveCache 增 global_resolved")

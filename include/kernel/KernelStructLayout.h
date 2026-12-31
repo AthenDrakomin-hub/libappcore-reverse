@@ -67,10 +67,66 @@ public:
     static int CandidateCount();
     static const char* Status(int field_index);   // 越界 nullptr
 
-    // 候选偏移的锚点校验门禁：候选值是「未验证」的，只有拿到 libxpf 的 kernelStruct.*
-    // 锚点（ResolveGlobals / ResolveOffsetSet）并且与布局算出的 anchor 字段一致时才算 verified。
-    //   本机没有 kernelcache 样本 → 返回 0（verified 数 0）。
-    //   anchor_globals = ResolveGlobals 的 14 项（XpfGlobalField 顺序）+ anchor_ok
+    // ---- 第 103 轮：候选验证状态 + 锚点校验接口 --------------------------------
+    // 每项一个状态（进程级，默认：candidate → Unverified，其余 → NoCandidate）：
+    //   kVerifyNoCandidate = 非 candidate 项（无候选值，不参与校验）
+    //   kVerifyUnverified  = 有候选值但未通过锚点校验（**不计入 VerifiedCount**）
+    //   kVerifyAnchored    = 锚点校验通过（锚点值与候选值一致）
+    //   kVerifyConflict    = 锚点值冲突（不一致，同样不计入 VerifiedCount）
+    enum VerifyState {
+        kVerifyNoCandidate = 0,
+        kVerifyUnverified = 1,
+        kVerifyAnchored = 2,
+        kVerifyConflict = 3,
+    };
+    static const char* VerifyStateName(int state);   // 越界 nullptr
+
+    // 锚点：外部来源的「同名 sample_name → 已知值」
+    //   例：kIosOffsetTables（iOS 12-16 硬编码表）的 ucred 5 项；
+    //       将来到 libxpf 字典里补上 kernelStruct.ucred.* 时也可直接喂进来。
+    struct AnchorValue {
+        const char* sample_name;   // 与 kFieldSources[].sample_name 同名比对
+        uint64_t value;
+    };
+
+    // 锚点校验接口：按 sample_name 同名比对 candidate 项
+    //   · 先重置全部状态（candidate → Unverified，其余 NoCandidate）
+    //   · 锚点里无同名项 → 保持 kVerifyUnverified
+    //   · 同名且值 == 候选值 → kVerifyAnchored；值 != 候选值 → kVerifyConflict
+    //   · out_states[19] 可为 nullptr（按 kFieldSources 顺序写状态）
+    //   · 返回 Anchored 项数（== 校验后的 VerifiedCount()）
+    static int AnchorCheck(const AnchorValue* anchors, int n, int* out_states);
+
+    static int VerifyStateOf(int field_index);   // 越界返回 kVerifyNoCandidate
+    static int UnverifiedCount();                // 当前 state == Unverified 的项数（默认 5）
+    static void ResetVerifyState();              // 回到初始：candidate=Unverified / 其它=NoCandidate
+
+    // ---- 第 103 轮任务 2：config-dependent 10 项的宏展开（不依赖 clang）----
+    // 做法：把 xnu-12377 头里的宏条件逐条列出（__xnu_struct_group / SMR_POINTER /
+    //   LIST_ENTRY / lck_mtx_t(LCK_MTX_USE_ARCH) / lck_rw_t / os_refcnt_t / WAITQ_* 等），
+    //   按 arm64 (AAPCS64) 手算字段排布；可复现工具 = tools/xnu_layout_expand.py
+    //   （本表的 value/basis 与脚本 --tsv 输出逐项一致，测试对拍）。
+    // 条件基线（arm64 RELEASE 内核）：__x86_64__ 未定义 → LCK_MTX_USE_ARCH 0；
+    //   DEVELOPMENT||DEBUG 未定义；OS_REFCNT_DEBUG 未定义；MACH_KERNEL_PRIVATE=1。
+    struct ConfigBranch {
+        const char* sample_name;   // == kFieldSources[].sample_name（10 条 config-dependent）
+        const char* condition;     // 该值成立所依赖的 xnu 宏条件
+        uint64_t value;            // 展开算出的字段偏移（resolved == false 时为 0）
+        bool resolved;             // false = 展开被阻断（依赖未展开类型 / 位域打包规则）
+        const char* basis;         // 依据：recovered/xnu-12377/<header>:<line> + 展开算式
+    };
+    static const ConfigBranch* ConfigBranches(int* count);   // 10 条（与 kFieldSources 同序）
+    static const int kConfigBranchCount = 10;
+    // 仅 resolved == true 的项返回 true 并写 out_value（不碰 VerifyState / VerifiedCount）
+    static bool ConfigResolved(int field_index, uint64_t* out_value);
+    static int ConfigResolvedCount();               // 当前头可算出 = 8 / 10
+    static const char* ConfigCondition(int field_index);   // 越界 nullptr
+
+    // 候选偏移的锚点校验门禁：**只有 state == kVerifyAnchored 的项才计入**
+    //   默认（未调 AnchorCheck）→ 0（5 个 ucred 候选全是 Unverified）
+    //   本机没有 iOS kernelcache 样本；libxpf 的 14 项 globals（ResolveGlobals）里也没有
+    //   ucred 字段 → AnchorVerifyWithGlobals() 仍是 0；只有拿外部同名锚点（如 kIosOffsetTables）
+    //   比对通过的那部分（4 项一致 / gid 冲突）才会变成非 0。
     static int VerifiedCount();
 };
 

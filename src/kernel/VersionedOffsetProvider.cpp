@@ -4,6 +4,7 @@
 #include "kernel/VersionedOffsetProvider.h"
 #include "kernel/UserOffsetStore.h"
 #include "kernel/XpfPatchfinder.h"
+#include "kernel/KernelStructLayout.h"
 #include <stddef.h>
 #if defined(__APPLE__)
 #include <sys/sysctl.h>
@@ -133,9 +134,15 @@ public:
     uint32_t VMMapHdr() const override { return t_.vmmap_hdr; }
     uint32_t VMMapEntryLink() const override { return t_.vmmap_entry_link; }
 
-    uint64_t KernelTextBase() const override { return 0; }  // 运行时确定
-    uint64_t Allproc() const override { return 0; }         // 运行时确定
-    uint64_t KernelSlide() const override { return 0; }     // 运行时确定
+    // 第 103 轮查证（硬编码表 iOS 12-16 分支）：text base / slide 是内核内存里的变量值，
+    //   xnu-12377 osfmk/arm64/arm_vm_init.c:105 `SECURITY_READ_ONLY_LATE(vm_offset_t) vm_kernel_slide;`
+    //   :125-127 `SECURITY_READ_ONLY_LATE(unsigned long) gVirtBase / gPhysBase / gPhysSize;`
+    //   phystokv(pa) = pa - gPhysBase + gVirtBase（:395/:420）→ KernelTextBase == gVirtBase 值，
+    //   KernelSlide == vm_kernel_slide 值（machine_routines.c:1913 `slid_vaddr = vaddr + vm_kernel_slide`）。
+    //   二者都是变量内容不是符号地址/结构偏移，头文件里没有常量可推 → 仍 0（需 kernel rw 读内存）
+    uint64_t KernelTextBase() const override { return 0; }
+    uint64_t Allproc() const override { return 0; }
+    uint64_t KernelSlide() const override { return 0; }
 
     int MajorVersion() const override { return t_.major; }
     const char* VersionString() const override { return t_.label; }
@@ -335,6 +342,11 @@ public:
     //   proc.struct_size / vm_map.pmap / thread.machine_contextData / machine_CpuDatap /
     //   machine_kstackptr / thread.recover / mac_label_set / proc_apply_sandbox / exception_return）；
     //   kernelSymbol.gVirtBase / gPhysBase 不在 14 项里且语义不是 text base → 不猜，仍为 0。
+    // 第 103 轮补查（libxpf 侧）：样本 libxpf.dylib strings 里有 kernelSymbol.gVirtBase /
+    //   kernelSymbol.gPhysBase / gPhysSize / phystokv / ptov_table / pmap_bootstrap / arm_vm_init，
+    //   但 (a) 它们不在 kGlobalItemNames 14 项里，(b) kernelSymbol.* 经 ResolveItem 拿的是
+    //   **符号地址**（不是变量值），(c) 没有内核内存读 → 拿不到 gVirtBase/vm_kernel_slide 的内容。
+    //   xnu 侧依据同上一分支（arm_vm_init.c:105/125-127/1826-1827）。仍为 0，不猜。
     uint64_t KernelTextBase() const override { return 0; }
     // 第 102 轮：kernelSymbol.allproc → 真值（ResolveGlobals 命中才非 0）
     uint64_t Allproc() const override { return global_fields_[kXpfGlobalAllproc]; }
@@ -380,6 +392,74 @@ public:
     bool GlobalFieldFound(int idx) const {
         if (idx < 0 || idx >= (int)kXpfGlobalCount) return false;
         return global_found_[idx];
+    }
+
+    // ---- 第 103 轮：ucred 5 项「未校验候选」接入 ---------------------------------
+    // 候选来源：KernelStructLayout::Candidate()（xnu-12377 头布局算出的 5 个 ucred 字段）
+    // 硬约束：
+    //   · 候选**不写 fields_、不走 19 个 getter 外露**（UcredUID() 等仍是 0 / libxpf 值）
+    //   · 每项带验证状态（KernelStructLayout::VerifyState，进程级）：
+    //       Unverified（默认）/ Anchored（锚点一致）/ Conflict（锚点不一致）
+    //   · 只有 Anchored 计入 VerifiedCount()；Unverified / Conflict 都不计
+    //   · 锚点校验口：AnchorVerify（通用）/ AnchorVerifyWithGlobals（libxpf 14 项）/
+    //     AnchorVerifyWithStaticTable（kIosOffsetTables 的 ucred 5 项）
+    int CandidateFieldCount() const { return KernelStructLayout::CandidateCount(); }
+    bool CandidateOffset(int idx, uint64_t* out_value) const {
+        return KernelStructLayout::Candidate(idx, out_value);
+    }
+    int CandidateState(int idx) const { return KernelStructLayout::VerifyStateOf(idx); }
+    const char* CandidateStateName(int idx) const {
+        return KernelStructLayout::VerifyStateName(KernelStructLayout::VerifyStateOf(idx));
+    }
+    int UnverifiedCandidateCount() const { return KernelStructLayout::UnverifiedCount(); }
+    // 锚点校验通过（state == Anchored）的候选数；没校验通过的不算
+    int VerifiedCount() const { return KernelStructLayout::VerifiedCount(); }
+
+    // 锚点校验口（通用）：anchors 按 sample_name 与 19 项同名比对；返回 Anchored 数
+    int AnchorVerify(const KernelStructLayout::AnchorValue* anchors, int n) {
+        return KernelStructLayout::AnchorCheck(anchors, n, nullptr);
+    }
+
+    // 锚点校验口（libxpf）：用本 provider 已解析的 ResolveGlobals 14 项当锚点
+    //   14 项全是 kernelSymbol.* / kernelStruct.* / kernelConstant.*，没有 ucred 字段
+    //   → 名称匹配 0 项 → 全部保持 Unverified，返回 0
+    int AnchorVerifyWithGlobals() {
+        const char* const* gnames = XpfPatchfinder::GlobalItemNames(nullptr);
+        KernelStructLayout::AnchorValue anchors[kXpfGlobalCount];
+        int n = 0;
+        for (int i = 0; i < (int)kXpfGlobalCount; i++) {
+            if (!global_found_[i] || !gnames || !gnames[i]) continue;
+            anchors[n].sample_name = gnames[i];
+            anchors[n].value = global_fields_[i];
+            n++;
+        }
+        return KernelStructLayout::AnchorCheck(anchors, n, nullptr);
+    }
+
+    // 锚点校验口（硬编码表）：拿 kIosOffsetTables 的 ucred 5 项（iOS 12-16）当锚点
+    //   iOS 15/16 表 → uid/ruid/svuid/groups 4 项一致（Anchored）+ gid 冲突（表 0x24 vs 候选 0x28）
+    //   未知 major → 重置为 Unverified，返回 0
+    int AnchorVerifyWithStaticTable(int major) {
+        const IosOffsetTable* t = IosTableForMajor(major);
+        if (!t) return KernelStructLayout::AnchorCheck(nullptr, 0, nullptr);
+        int n = 0;
+        const char* const* names = UserOffsetStore::OffsetNames(&n);
+        struct Item { int idx; uint64_t v; } a[5] = {
+            {(int)kXpfUcredUID, t->ucred_uid},
+            {(int)kXpfUcredRUID, t->ucred_ruid},
+            {(int)kXpfUcredSVUID, t->ucred_svuid},
+            {(int)kXpfUcredGID, t->ucred_gid},
+            {(int)kXpfUcredGroups, t->ucred_groups},
+        };
+        KernelStructLayout::AnchorValue anchors[5];
+        int k = 0;
+        for (int i = 0; i < 5; i++) {
+            if (!names || a[i].idx >= n || !names[a[i].idx]) continue;
+            anchors[k].sample_name = names[a[i].idx];
+            anchors[k].value = a[i].v;
+            k++;
+        }
+        return KernelStructLayout::AnchorCheck(anchors, k, nullptr);
     }
 
     // 第 17 轮：样本 80 个 off_* 偏移键（lara.offset.off_*）
