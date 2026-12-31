@@ -81,6 +81,19 @@ static NSURLRequest* NGRewriteURL(NSURL* url) {
     return NGRewrite([NSURLRequest requestWithURL:url]);
 }
 
+// 把共享单例上的代理配置写进 configuration（ng_configurationWithProxy 与
+// ng_applyProxyToConfiguration 共用，两处原为逐字同形的 6 行 if 块）
+static void NGApplyProxyDictionary(NRNetGuard* g, NSURLSessionConfiguration* cfg) {
+    if (g.proxyHost.length > 0 && g.proxyPort > 0) {
+        cfg.connectionProxyDictionary = @{
+            (__bridge NSString*)kCFStreamPropertyHTTPProxyHost: g.proxyHost,
+            (__bridge NSString*)kCFStreamPropertyHTTPProxyPort: @(g.proxyPort),
+            (__bridge NSString*)kCFStreamPropertyHTTPSProxyHost: g.proxyHost,
+            (__bridge NSString*)kCFStreamPropertyHTTPSProxyPort: @(g.proxyPort),
+        };
+    }
+}
+
 @interface NRNetGuard ()
 @property (nonatomic, assign) BOOL installed;
 @end
@@ -198,14 +211,7 @@ static NSURLRequest* NGRewriteURL(NSURL* url) {
 + (NSURLSessionConfiguration*)ng_configurationWithProxy {
     NSURLSessionConfiguration* cfg = [NSURLSessionConfiguration defaultSessionConfiguration];
     NRNetGuard* g = [NRNetGuard shared];
-    if (g.proxyHost.length > 0 && g.proxyPort > 0) {
-        cfg.connectionProxyDictionary = @{
-            (__bridge NSString*)kCFStreamPropertyHTTPProxyHost: g.proxyHost,
-            (__bridge NSString*)kCFStreamPropertyHTTPProxyPort: @(g.proxyPort),
-            (__bridge NSString*)kCFStreamPropertyHTTPSProxyHost: g.proxyHost,
-            (__bridge NSString*)kCFStreamPropertyHTTPSProxyPort: @(g.proxyPort),
-        };
-    }
+    NGApplyProxyDictionary(g, cfg);
     cfg.HTTPAdditionalHeaders = @{ @"User-Agent": [g userAgent] };
     return cfg;
 }
@@ -214,14 +220,7 @@ static NSURLRequest* NGRewriteURL(NSURL* url) {
 + (NSURLSessionConfiguration*)ng_applyProxyToConfiguration:(NSURLSessionConfiguration*)cfg {
     NRNetGuard* g = [NRNetGuard shared];
     if (!cfg) return cfg;
-    if (g.proxyHost.length > 0 && g.proxyPort > 0) {
-        cfg.connectionProxyDictionary = @{
-            (__bridge NSString*)kCFStreamPropertyHTTPProxyHost: g.proxyHost,
-            (__bridge NSString*)kCFStreamPropertyHTTPProxyPort: @(g.proxyPort),
-            (__bridge NSString*)kCFStreamPropertyHTTPSProxyHost: g.proxyHost,
-            (__bridge NSString*)kCFStreamPropertyHTTPSProxyPort: @(g.proxyPort),
-        };
-    }
+    NGApplyProxyDictionary(g, cfg);
     NSMutableDictionary* h = [NSMutableDictionary dictionaryWithDictionary:(cfg.HTTPAdditionalHeaders ?: @{})];
     h[@"User-Agent"] = [g userAgent];
     cfg.HTTPAdditionalHeaders = h;
