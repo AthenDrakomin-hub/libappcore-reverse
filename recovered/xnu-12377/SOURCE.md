@@ -46,3 +46,52 @@
 - `osfmk_ipc_ipc_port.h`: `struct ipc_port` 118；`ip_kobject` 164；`ip_nsrequest` 165；
   `ip_srights` 192；`ip_sorights` 193（**无 `ip_rights` 字段**）
 - `osfmk_vm_vm_map_xnu.h`: `struct vm_map_entry` 168；`links` 169；`struct _vm_map` 378；`hdr` 380
+
+---
+
+## 第 104 轮补抓（round104/，6 个文件）
+
+用途：第 103 轮留下的 2 个 config-dependent 偏移（`off_ipc_port_ip_kobject` / `off_ipc_port_ip_nsrequest`）
+靠它们展开 —— `struct ipc_object` / `struct waitq` / `struct ipc_mqueue` 三处未展开尺寸的补齐。
+
+抓取方式同前：`curl -sS https://raw.githubusercontent.com/apple-oss-distributions/xnu/main/<path>`（2026-12-31）。
+
+| 本地文件（recovered/xnu-12377/round104/） | 仓库路径 | SHA256 |
+|---|---|---|
+| `bsd_sys_event.h` | `bsd/sys/event.h` | `a172b971272e10ced09ea58b2d74aea333901b8a7ed27864a261df79adc4714c` |
+| `osfmk_arm_lock.h` | `osfmk/arm/lock.h` | `ee8fa353bb1444afab4573485f86b1d067be911280088c1bcabdd15701ecbd24` |
+| `osfmk_ipc_ipc_types.h` | `osfmk/ipc/ipc_types.h` | `71adf2d6bbe806b84a3cfe2dfaacb6c671fda2ff0fe07bea9c2e89064160d6a4` |
+| `osfmk_kern_mpsc_queue.h` | `osfmk/kern/mpsc_queue.h` | `361d9a14e9b024f346dffe9c040512b0bd41fa977c29980083d44e8e334b95ec` |
+| `osfmk_kern_priority_queue.h` | `osfmk/kern/priority_queue.h` | `673ab1518e2812d69d72e528a614361b40dbe6b382fdc51fe69e3f9f92e45076` |
+| `osfmk_kern_ticket_lock.h` | `osfmk/kern/ticket_lock.h` | `7a2bc82c1e033a98521981bcacc13ed4f31fed6741bae1a5c05853beada40d23` |
+
+### 第 104 轮关键行号
+
+- `osfmk_kern_ticket_lock.h`: `typedef union hw_lck_ticket_s` 116；`uint32_t lck_value` 131 →
+  **`hw_lck_ticket_t` = 4B align 4**（第 103 轮 blocker 里写「定义在 osfmk/arm/lock_types.h」是错的）
+- `bsd_sys_event.h`: `SLIST_HEAD(klist, knote)` 375；`bsd/sys/queue.h:242-249` 的 SLIST_HEAD 宏
+  → `struct klist { struct knote *slh_first; }` = 8B align 8
+- `osfmk_ipc_ipc_types.h`: `__enum_decl(ipc_object_type_t, uint8_t, {...})` 219 → 1 字节 enum
+  （解开 ipc_object union 位域打包的关键）
+- `osfmk_kern_priority_queue.h`: `struct priority_queue_sched_max` 271 → `pq_root` 1 指针 8B
+- `osfmk_kern_mpsc_queue.h`: `struct mpsc_queue_chain` 50 → `mpqc_next` 1 指针 8B
+- `osfmk_arm_lock.h`: deprecated stub（`#warning This header is deprecated. Use <kern/locks.h> instead.`），
+  无 `hw_lck_ticket_t`；**404 路径**（本轮抓取返回 `404: Not Found`）：
+  `osfmk/arm/lock_types.h`、`osfmk/arm64/lock.h`、`osfmk/arm64/lock_types.h`
+
+### 第 104 轮展开结果（本地 gcc 探针 tools/xnu_ipc_port_layout_probe.c 实测）
+
+`gcc -std=gnu11 -O0 -DWQ_OPAQUE_ALIGN=16 tools/xnu_ipc_port_layout_probe.c -o .slb-scratch/round104_layout_probe && .slb-scratch/round104_layout_probe`
+
+| 量 | 值 |
+|---|---|
+| `sizeof(struct ipc_object)` | 16（align 8） |
+| `sizeof(struct waitq)` | 32（align 16，WQ_OPAQUE_ALIGN=16） |
+| `sizeof(struct ipc_mqueue)` | 32（align 8） |
+| `sizeof(struct ipc_port)` | 160（align 16） |
+| `offsetof(struct ipc_port, ip_object)` | 0x00 |
+| `offsetof(struct ipc_port, ip_waitq)` | 0x10 |
+| `offsetof(struct ipc_port, ip_messages)` | 0x30 |
+| `offsetof(struct ipc_port, ip_receiver)` | 0x50 |
+| **`offsetof(struct ipc_port, ip_kobject)`** | **0x58** |
+| **`offsetof(struct ipc_port, ip_nsrequest)`** | **0x58**（与 ip_kobject 同一 union，ipc_port.h:163-166） |

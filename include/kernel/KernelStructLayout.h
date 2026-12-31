@@ -101,7 +101,11 @@ public:
     static int UnverifiedCount();                // 当前 state == Unverified 的项数（默认 5）
     static void ResetVerifyState();              // 回到初始：candidate=Unverified / 其它=NoCandidate
 
-    // ---- 第 103 轮任务 2：config-dependent 10 项的宏展开（不依赖 clang）----
+    // ---- 第 103 轮任务 2 / 第 104 轮补齐：config-dependent 10 项的宏展开（不依赖 clang）----
+    // 第 104 轮：补抓 xnu-12377 缺失头（osfmk/kern/ticket_lock.h 的 hw_lck_ticket_t、
+    //   bsd/sys/event.h 的 struct klist、osfmk/kern/priority_queue.h、osfmk/kern/mpsc_queue.h、
+    //   osfmk/ipc/ipc_types.h）后用本地 gcc 探针把 ipc_port 前导链展开：
+    //   ip_kobject / ip_nsrequest = 0x58（同一 union）→ resolved 10 / 10，无阻断项。
     // 做法：把 xnu-12377 头里的宏条件逐条列出（__xnu_struct_group / SMR_POINTER /
     //   LIST_ENTRY / lck_mtx_t(LCK_MTX_USE_ARCH) / lck_rw_t / os_refcnt_t / WAITQ_* 等），
     //   按 arm64 (AAPCS64) 手算字段排布；可复现工具 = tools/xnu_layout_expand.py
@@ -119,7 +123,7 @@ public:
     static const int kConfigBranchCount = 10;
     // 仅 resolved == true 的项返回 true 并写 out_value（不碰 VerifyState / VerifiedCount）
     static bool ConfigResolved(int field_index, uint64_t* out_value);
-    static int ConfigResolvedCount();               // 当前头可算出 = 8 / 10
+    static int ConfigResolvedCount();               // 当前头可算出 = 10 / 10（第 104 轮补齐 ipc_port 两项）
     static const char* ConfigCondition(int field_index);   // 越界 nullptr
 
     // 候选偏移的锚点校验门禁：**只有 state == kVerifyAnchored 的项才计入**

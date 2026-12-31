@@ -338,16 +338,33 @@ static const KernelStructLayout::ConfigBranch
      "libkern/os/refcnt_internal.h:4-9)@0x10 active/ipc_active/halting/message_app_suspended "
      "4x1B@0x14 vtimers 4@0x18 loadTag 4@0x1c task_uniqueid 8B@0x20 -> map@0x28"},
     {"off_ipc_port_ip_kobject",
-     "依赖 struct ipc_object / struct waitq / struct ipc_mqueue 三个未展开尺寸（阻断）",
-     0, false,
-     "ipc_object.h:220 位域跨 enum/uint8_t/bool 三种基类型，打包规则不手算；"
-     "waitq.h:272-316 WAITQ_FLAGS 位域 + hw_lck_ticket_t + priority_queue_sched_max 未展开"
-     "（头自带 WQ_OPAQUE_SIZE=40 只是 opaque 校验常量，不是字段偏移依据）；"
-     "ipc_mqueue.h:83-116 依赖 struct klist（bsd/sys/event.h 未抓）"},
+     "arm64 RELEASE（__x86_64__=0；MACH_KERNEL_PRIVATE=1；WQ_OPAQUE_ALIGN=16）："
+     "ipc_object 16B align8 → ip_waitq union 32B align16 → ipc_mqueue 32B → ip_receiver union 8B",
+     0x58, true,
+     "ipc_port.h:119-166 前导：ip_object 16B@0x00 + union{WAITQ_FLAGS; struct waitq} 32B align16@0x10 "
+     "+ ip_messages 32B@0x30 + ip_receiver union 8B@0x50 → ip_kobject@0x58。"
+     "ipc_object.h:220-249 = union1 4B（io_type=ipc_object_type_t=__enum_decl(...,uint8_t) 1B; "
+     "io_state:3|io_filtered:1|__io_unused1:4 共用 1B; io_label_lock bool 1B; __io_unused2 1B; "
+     "io_bits natural_t 4B）+ io_references os_ref_atomic_t 4B@0x04 + iol_pointer union 8B@0x08 → 16B align8；"
+     "waitq.h:272-283 WAITQ_HDR + :305-308 struct waitq（aligned(WQ_OPAQUE_ALIGN)=16）= "
+     "WAITQ_FLAGS 4B@0x00（arm64 waitq_flags_t=uint32）+ hw_lck_ticket_t 4B@0x04"
+     "（osfmk/kern/ticket_lock.h:116-131；osfmk/arm/lock_types.h 不存在，路径 404）"
+     "+ waitq_padding[4-4]=0 长度数组@0x08 + queue union 8B@0x08 + links union 8B@0x10 → 24B 向上对齐 16 = 32B；"
+     "ipc_mqueue.h:83-116 = imq_messages 8B@0x00 + imq_seqno 4B@0x08 + imq_receiver_name 4B@0x0c "
+     "+ imq_msgcount 2B@0x10 + imq_qlimit 2B@0x12 + imq_context 4B@0x14 + union{struct klist; 4×指针} 8B@0x18 → 32B；"
+     "struct klist = SLIST_HEAD(klist, knote)（bsd/sys/event.h:375 + bsd/sys/queue.h:242-249）"
+     "= struct { struct knote* slh_first; } = 8B。"
+     "本地 gcc 13.3.0 探针：gcc -std=gnu11 -O0 -DWQ_OPAQUE_ALIGN=16 round104_layout_probe.c "
+     "→ sizeof(ipc_object)=16 align8 / sizeof(waitq)=32 align16 / sizeof(ipc_mqueue)=32 / "
+     "offsetof(ipc_port, ip_kobject)=0x58"},
     {"off_ipc_port_ip_nsrequest",
-     "同 ip_kobject（xnu-12377 里二者同一个 union，ipc_port.h:162-166）",
-     0, false,
-     "ipc_port.h:162-166 ip_kobject / ip_nsrequest 同一 union -> 与 ip_kobject 同偏移；阻断点同上"},
+     "同 ip_kobject（xnu-12377 ipc_port.h:163-166 同一 union：uintptr_t ip_kobject / "
+     "struct ipc_port* ip_nsrequest）",
+     0x58, true,
+     "ipc_port.h:163-166 union 两成员同址 → ip_nsrequest@0x58 == ip_kobject@0x58；"
+     "前导链同一：ipc_object 16B + waitq 32B（hw_lck_ticket_t 4B @ticket_lock.h:116-131、"
+     "struct klist 8B @bsd/sys/event.h:375）+ ipc_mqueue 32B + ip_receiver 8B；"
+     "gcc 探针实测 offsetof(ipc_port, ip_nsrequest)=0x58"},
     {"off_vm_map_hdr",
      "MACH_KERNEL_PRIVATE -> lck_rw_t 真定义；arm64 sizeof(lck_rw_t)=16（lock_rw.h:65 头注）",
      0x10, true,

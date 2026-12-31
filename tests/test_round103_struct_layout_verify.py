@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """test_round103_struct_layout_verify.py — 第 103 轮：
   (1) 5 个 ucred 候选偏移接进 provider（未校验状态 + 锚点校验接口；未校验不计入 VerifiedCount）
-  (2) 10 个 config-dependent 偏移：xnu 宏条件列出 + 手算/脚本展开（8 项可定、2 项阻断）
+  (2) 10 个 config-dependent 偏移：xnu 宏条件列出 + 手算/脚本展开
+      （第 103 轮 8 项可定、2 项阻断；第 104 轮把 ipc_port 两项展开为 0x58 → 10/10，本测试同步更新）
   (3) KernelTextBase()/KernelSlide() 的依据查证（libxpf / xnu 头）→ 仍 0
 
 本轮改动：
@@ -11,7 +12,7 @@
       ConfigBranch + ConfigBranches + ConfigResolved + ConfigResolvedCount + ConfigCondition
       VerifiedCount 语义：只数 state == kVerifyAnchored（默认 0）
   · src/kernel/KernelStructLayout.cpp 226 → 421 行
-      VerifyStateTable / VState() / AnchorCheck 实现 / kConfigBranches[10]（8 resolved）
+      VerifyStateTable / VState() / AnchorCheck 实现 / kConfigBranches[10]（第 104 轮起 10 resolved）
   · src/kernel/VersionedOffsetProvider.cpp 465 → 545 行
       CandidateFieldCount / CandidateOffset / CandidateState / CandidateStateName /
       UnverifiedCandidateCount / VerifiedCount / AnchorVerify / AnchorVerifyWithGlobals /
@@ -69,7 +70,8 @@ def run(cmd, **kw):
 
 
 # ============================================================================
-# 0. 常量：本轮 8 个可定的 config-dependent 偏移（与 tools/xnu_layout_expand.py 对拍）
+# 0. 常量：10 个 config-dependent 偏移（第 103 轮 8 项 + 第 104 轮展开的 ipc_port 两项）
+#    与 tools/xnu_layout_expand.py 对拍；第 104 轮起 CONFIG_BLOCKED 为空（全部 resolved）
 # ============================================================================
 CONFIG_EXPECT = {
     "off_proc_p_proc_ro": 0x18,
@@ -78,10 +80,12 @@ CONFIG_EXPECT = {
     "off_proc_p_pid": 0x60,
     "off_proc_p_list_le_next": 0x00,
     "off_task_map": 0x28,
+    "off_ipc_port_ip_kobject": 0x58,       # 第 104 轮（gcc 探针 offsetof）
+    "off_ipc_port_ip_nsrequest": 0x58,     # 第 104 轮（同一 union，同偏移）
     "off_vm_map_hdr": 0x10,
     "off_vm_map_entry_links_next": 0x08,
 }
-CONFIG_BLOCKED = ["off_ipc_port_ip_kobject", "off_ipc_port_ip_nsrequest"]
+CONFIG_BLOCKED = []
 CONFIG_ORDER = [
     "off_proc_p_proc_ro", "off_proc_ro_p_ucred", "off_proc_ro_pr_task", "off_proc_p_pid",
     "off_proc_p_list_le_next", "off_task_map", "off_ipc_port_ip_kobject",
@@ -98,8 +102,8 @@ def test_static():
     v = VO_CPP.read_text()
 
     # ---- 1.1 行数 ----
-    check(lines_of(KSL_H) == 133, f"KernelStructLayout.h 行数 {lines_of(KSL_H)} != 133")
-    check(lines_of(KSL_CPP) == 421, f"KernelStructLayout.cpp 行数 {lines_of(KSL_CPP)} != 421")
+    check(lines_of(KSL_H) == 137, f"KernelStructLayout.h 行数 {lines_of(KSL_H)} != 137")
+    check(lines_of(KSL_CPP) == 438, f"KernelStructLayout.cpp 行数 {lines_of(KSL_CPP)} != 438")
     check(lines_of(VO_CPP) == 545, f"VersionedOffsetProvider.cpp 行数 {lines_of(VO_CPP)} != 545")
     base_h = git_file("include/kernel/KernelStructLayout.h")
     base_c = git_file("src/kernel/KernelStructLayout.cpp")
@@ -123,7 +127,7 @@ def test_static():
         check(sym in h, f"头文件缺声明: {sym}")
     check("static int VerifiedCount();" in h, "头文件应有 VerifiedCount()")
 
-    # ---- 1.3 kConfigBranches：10 条，顺序 == CONFIG_ORDER，8 resolved / 2 blocked ----
+    # ---- 1.3 kConfigBranches：10 条，顺序 == CONFIG_ORDER，10 resolved / 0 blocked ----
     m = re.search(r"kConfigBranches\[KernelStructLayout::kConfigBranchCount\]\s*=\s*\{(.*?)\n\};",
                   c, flags=re.S)
     check(m is not None, "cpp 里找不到 kConfigBranches[] 表")
@@ -170,7 +174,7 @@ def test_static():
             check(tsv[nm][0] == "-" and tsv[nm][1] is False, f"脚本 {nm} 应为阻断项")
     r2 = run(["python3", str(TOOL), "--check"])
     check(r2.returncode == 0, "xnu_layout_expand.py --check 应返回 0")
-    check("resolved 8 / 10" in r2.stdout, "脚本应打印 resolved 8 / 10")
+    check("resolved 10 / 10" in r2.stdout, "脚本应打印 resolved 10 / 10")
 
     # ---- 1.5 宏展开依据：脚本里必须点名的宏 ----
     tsrc = TOOL.read_text()
@@ -324,7 +328,7 @@ int main() {
     const KernelStructLayout::ConfigBranch* cb = KernelStructLayout::ConfigBranches(&cn);
     CHECK(cb != nullptr && cn == 10);
     CHECK(KernelStructLayout::kConfigBranchCount == 10);
-    CHECK(KernelStructLayout::ConfigResolvedCount() == 8);
+    CHECK(KernelStructLayout::ConfigResolvedCount() == 10);   // 第 104 轮：10/10
     int n_res = 0, n_blk = 0;
     for (int i = 0; i < cn; i++) {
         CHECK(cb[i].sample_name != nullptr && strlen(cb[i].sample_name) > 4);
@@ -333,8 +337,8 @@ int main() {
         if (cb[i].resolved) { n_res++; CHECK(cb[i].value != 0 || strcmp(cb[i].sample_name, "off_proc_p_list_le_next") == 0); }
         else { n_blk++; CHECK(cb[i].value == 0); }
     }
-    CHECK(n_res == 8);
-    CHECK(n_blk == 2);
+    CHECK(n_res == 10);
+    CHECK(n_blk == 0);
 
     uint64_t v = 0;
     // 按 19 项下标（kFieldSources 顺序）取 config-dependent 值
@@ -346,9 +350,9 @@ int main() {
     CHECK(KernelStructLayout::ConfigResolved(kXpfTaskVMMap, &v) && v == 0x28ULL);        // idx13
     CHECK(KernelStructLayout::ConfigResolved(kXpfVMMapHdr, &v) && v == 0x10ULL);         // idx17
     CHECK(KernelStructLayout::ConfigResolved(kXpfVMMapEntryLink, &v) && v == 0x08ULL);   // idx18
-    // 阻断项 → false
-    CHECK(!KernelStructLayout::ConfigResolved(kXpfIpcPortKObject, &v));                  // idx14
-    CHECK(!KernelStructLayout::ConfigResolved(kXpfIpcPortNSRequests, &v));               // idx16
+    // 第 104 轮展开的 ipc_port 两项 → true，值 0x58（gcc 探针 offsetof 实测）
+    CHECK(KernelStructLayout::ConfigResolved(kXpfIpcPortKObject, &v) && v == 0x58ULL);   // idx14
+    CHECK(KernelStructLayout::ConfigResolved(kXpfIpcPortNSRequests, &v) && v == 0x58ULL);// idx16
     // 非 config-dependent（candidate / direct / index-not-in-header / field-not-in-header）→ false
     CHECK(!KernelStructLayout::ConfigResolved(kXpfUcredUID, &v));
     CHECK(!KernelStructLayout::ConfigResolved(kXpfTaskItkSpace, &v));

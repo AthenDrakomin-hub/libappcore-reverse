@@ -27,8 +27,23 @@ src/kernel/KernelStructLayout.cpp 的 kConfigBranches[] 逐项一致（测试对
   osfmk_vm_vm_map_xnu.h:168     struct vm_map_entry
   osfmk_vm_vm_map_store_internal.h:79  struct vm_map_links
   osfmk_ipc_ipc_port.h:118      struct ipc_port / :164 ip_kobject / :165 ip_nsrequest
-  osfmk_ipc_ipc_object.h:220    struct ipc_object（位域打包不定 → 阻断）
+  osfmk_ipc_ipc_object.h:220    struct ipc_object（第 104 轮已展开，见下）
   osfmk_kern_waitq.h:103-143,200-330  WQ_OPAQUE_SIZE / WAITQ_FLAGS / WAITQ_HDR
+
+第 104 轮补抓的头（recovered/xnu-12377/round104/）
+-----------------------------------------------------------
+  osfmk/ipc/ipc_types.h:219          ipc_object_type_t = __enum_decl(..., uint8_t, ...)
+  osfmk/kern/ticket_lock.h:116-131   hw_lck_ticket_t（union，uint32_t lck_value → 4B）
+  osfmk/kern/priority_queue.h:271    struct priority_queue_sched_max（循环队列，指针 8B）
+  osfmk/kern/mpsc_queue.h:50-56      struct mpsc_queue_chain（1 指针 8B）
+  bsd/sys/event.h:375                SLIST_HEAD(klist, knote) → struct klist { struct knote *slh_first; } = 8B
+  osfmk/arm/lock.h                   deprecated stub（hw_lck_ticket_t 不在 osfmk/arm/lock_types.h，
+                                     在 osfmk/kern/ticket_lock.h:116-131；该路径 404）
+  本地 gcc 13.3.0 探针：.slb-scratch/round104_layout_probe.c
+      gcc -std=gnu11 -O0 -DWQ_OPAQUE_ALIGN=16 round104_layout_probe.c -o round104_layout_probe
+      → sizeof(ipc_object)=16 align8 / sizeof(waitq)=32 align16 / sizeof(ipc_mqueue)=32 /
+        offsetof(ipc_port, ip_kobject)=0x58 = offsetof(ipc_port, ip_nsrequest)（同一 union）
+      （WQ_OPAQUE_ALIGN 宏来自 osfmk/kern/waitq.h：#define WQ_OPAQUE_ALIGN 16，arm64 下 align 16）
 
 用法
 ----
@@ -107,7 +122,60 @@ STRUCTS = {
         f("start", 8, 8),
         f("end", 8, 8),
     ],
+    # ---- 第 104 轮：ipc_port 前导链（ipc_object / waitq / ipc_mqueue）----
+    "struct ipc_object": [                     # osfmk_ipc_ipc_object.h:220-249
+        f("io_bits (union{struct{io_type; io_state:3|io_filtered:1|__io_unused1:4}; io_bits})",
+          4, 4, "io_type = ipc_object_type_t = __enum_decl(...,uint8_t) 1B; 位域 3+1+4 共用 1B; "
+                "io_label_lock bool 1B; __io_unused2 1B → 4B；io_bits = natural_t 4B → union 4B"),
+        f("io_references (os_ref_atomic_t)", 4, 4, "= _Atomic(uint32_t) 4B（同 os_refcnt_t）"),
+        f("iol_pointer (union{iol_pointer; iol_value; iol_service; ...})", 8, 8,
+          "6 个成员全为 8B 指针/unsigned long → union 8B align 8"),
+    ],
+    "hw_lck_ticket_t": [                       # osfmk_kern_ticket_lock.h:116-131
+        f("lck_value (union{struct; uint32_t})", 4, 4,
+          "union{ struct{ uint8 lck_type; uint8 lck_valid:1|lck_is_pv:1|lck_unused:6; "
+          "union{struct{uint8 cticket;uint8 nticket;}; uint16 tcurnext;} }; uint32_t lck_value; } = 4B align 4"),
+    ],
+    "struct waitq": [                          # osfmk_kern_waitq.h:272-283 WAITQ_HDR + :305-308 struct waitq
+        f("WAITQ_FLAGS (waitq_type:3|waitq_fifo:1|waitq_preposted:1|waitq_eventmask:27)", 4, 4,
+          "arm64 waitq_flags_t=uint32_t → 位域存储单元 4B（waitq_type 由 waitq_type_t=uint32 定义，可放同一单元）"),
+        f("waitq_interlock (hw_lck_ticket_t)", 4, 4, "4B"),
+        f("waitq_padding[sizeof(waitq_flags_t)-sizeof(hw_lck_ticket_t)]", 0, 1,
+          "4 - 4 = 0 → 0 长度数组，不占偏移（GCC 探针 offsetof(waitq_queue)=0x08 证实）"),
+        f("waitq_queue (union{circle_queue_head_t; priority_queue_sched_max; turnstile*})", 8, 8,
+          "circle_queue_head_t = struct{queue_entry_t head} 1 指针 8B；priority_queue_sched_max "
+          "= struct{pq_root} 1 指针 8B（priority_queue.h:271）→ 8B"),
+        f("waitq_links (union{circle_queue_head_t; waitq_link_list_t; void*; mpsc_queue_chain})", 8, 8,
+          "waitq_link_list_t / mpsc_queue_chain = 1 指针 8B（mpsc_queue.h:50-56）→ 8B"),
+    ],
+    "struct klist": [                           # bsd_sys_event.h:375 SLIST_HEAD(klist, knote)
+        f("slh_first", 8, 8, "SLIST_HEAD(klist, knote) → struct klist { struct knote *slh_first; } "
+                             "（bsd/sys/queue.h:242-249 SLIST_HEAD 宏）"),
+    ],
+    "struct ipc_mqueue": [                      # osfmk_ipc_ipc_mqueue.h:83-116
+        f("imq_messages (circle_queue_head_t)", 8, 8, "1 指针 8B"),
+        f("imq_seqno (mach_port_seqno_t)", 4, 4, "uint32"),
+        f("imq_receiver_name (mach_port_name_t)", 4, 4, "uint32"),
+        f("imq_msgcount", 2, 2, "uint16"),
+        f("imq_qlimit", 2, 2, "uint16"),
+        f("imq_context", 4, 4, "uint32（注释：填 32-bit padding gap）"),
+        f("imq_klist (union{struct klist; knote*; turnstile*; thread_t; thread_t})", 8, 8,
+          "struct klist = 8B；其余 4 个成员都是 8B 指针 → union 8B"),
+    ],
 }
+
+# 第 104 轮：ipc_port 只展开到 ip_kobject / ip_nsrequest 为止（前导 5 段）
+IPC_PORT_PREFIX = [
+    f("ip_object", "struct ipc_object", 8, "16B align 8（ipc_port.h:119）"),
+    f("ip_waitq (union{WAITQ_FLAGS(ip_waitq,...); struct waitq})", "struct waitq", 16,
+      "union = max(WAITQ_FLAGS 4B, struct waitq 32B) = 32B align 16（waitq.h:305 "
+      "__attribute__((aligned(WQ_OPAQUE_ALIGN)))，WQ_OPAQUE_ALIGN=16）"),
+    f("ip_messages (struct ipc_mqueue)", "struct ipc_mqueue", 8, "32B align 8（ipc_port.h:151）"),
+    f("ip_receiver (union{ip_receiver; ip_destination; ip_timestamp})", 8, 8,
+      "3 个 8B 成员 → 8B（ipc_port.h:157-161）"),
+    f("ip_kobject (union{uintptr_t ip_kobject; struct ipc_port* ip_nsrequest})", 8, 8,
+      "目标字段（ipc_port.h:163-166，同一 union → ip_nsrequest 同偏移）"),
+]
 
 # 主结构：把字段写成（名字, 尺寸, 对齐, 备注）。尺寸可为 STRUCTS 名。
 PROC = [
@@ -149,19 +217,28 @@ VM_MAP_ENTRY = [
     f("links", "struct vm_map_links", 8, "目标字段 links.next 在 vm_map_links 内"),
 ]
 
-# 阻断结构（写清阻断点）
-BLOCKED = {
-    "struct ipc_object": "osfmk_ipc_ipc_object.h:220：union{ struct{ ipc_object_type_t io_type; "
-                         "ipc_object_state_t io_state:3; uint8_t io_filtered:1, __io_unused1:4; "
-                         "bool io_label_lock; uint8_t __io_unused2; }; ipc_object_bits_t io_bits; } "
-                         "→ 位域跨 3 种基类型（enum/uint8_t/bool）的打包规则不手算（GCC/Clang 各自实现），"
-                         "union1 大小不定 → ipc_object 大小不定",
-    "struct waitq": "osfmk_kern_waitq.h:272-316：WAITQ_FLAGS() 位域 struct（waitq_type_t:3 + waitq_flags_t 位域 + "
-                    "waitq_eventmask:_EVENT_MASK_BITS 拼接）+ hw_lck_ticket_t（定义在 osfmk/arm/lock_types.h，"
-                    "本轮未抓到）+ union{circle_queue_head_t; priority_queue_sched_max; turnstile*}（后者尺寸未展开）"
-                    "→ 只能引用头文件自带的 WQ_OPAQUE_SIZE=40（arm64）作 opaque 校验常量，不能当字段偏移依据",
-    "struct ipc_mqueue": "osfmk/ipc/ipc_mqueue.h:83-116：circle_queue_head_t（=queue_entry_t 1 指针 8B）；"
-                         "union 末成员 struct klist（bsd/sys/event.h 未抓）→ 尺寸不定",
+# 第 104 轮：原先 3 个「阻断结构」已用补抓的 xnu-12377 头 + 本地 gcc 探针全部展开（不再阻断）
+RESOLVED_104 = {
+    "struct ipc_object": "osfmk_ipc_ipc_object.h:220-249：union1 4B（io_type=ipc_object_type_t=__enum_decl(...,uint8_t) "
+                         "1B；io_state:3|io_filtered:1|__io_unused1:4 共用 1B；io_label_lock bool 1B；__io_unused2 1B；"
+                         "io_bits natural_t 4B）→ union 4B；io_references os_ref_atomic_t 4B @0x04；"
+                         "iol_pointer union 8B @0x08 → sizeof=16 align 8",
+    "struct waitq": "osfmk_kern_waitq.h:272-283 WAITQ_HDR + :305-308 struct waitq（aligned(WQ_OPAQUE_ALIGN)=16）："
+                    "WAITQ_FLAGS 4B（arm64 waitq_flags_t=uint32 → 位域存储单元 4B）@0x00；"
+                    "hw_lck_ticket_t 4B @0x04（osfmk/kern/ticket_lock.h:116-131，不是 osfmk/arm/lock_types.h，"
+                    "该路径 404）；waitq_padding[4-4]=0 长度数组 @0x08 不占位；"
+                    "union{circle_queue_head_t; priority_queue_sched_max; turnstile*} 8B @0x08；"
+                    "union{circle_queue_head_t; waitq_link_list_t; void*; mpsc_queue_chain} 8B @0x10 → 24B 向上对齐 16 → 32B",
+    "struct ipc_mqueue": "osfmk/ipc/ipc_mqueue.h:83-116：imq_messages 8B@0x00；imq_seqno 4B@0x08；imq_receiver_name 4B@0x0c；"
+                         "imq_msgcount 2B@0x10；imq_qlimit 2B@0x12；imq_context 4B@0x14；"
+                         "union{struct klist; 4×指针} 8B@0x18 → sizeof=32 align 8；"
+                         "struct klist = SLIST_HEAD(klist, knote)（bsd/sys/event.h:375 + bsd/sys/queue.h:242-249）"
+                         "= struct { struct knote *slh_first; } = 8B",
+}
+
+# 结构级 __attribute__((aligned(N)))：struct waitq 带 aligned(WQ_OPAQUE_ALIGN)=16（waitq.h:305-308）
+STRUCT_ALIGNMENTS = {
+    "struct waitq": 16,
 }
 
 
@@ -170,17 +247,21 @@ def size_align_of(spec, align):
         return spec, align
     if spec in STRUCTS:
         s, a = layout(STRUCTS[spec])
+        a = max(a, STRUCT_ALIGNMENTS.get(spec, 1))
+        s = (s + a - 1) // a * a          # 结构总大小也要向上对齐到 aligned(N)
         return s, max(a, align)
     raise KeyError(spec)
 
 
 def layout(fields):
-    """按 AAPCS64 排布：字段偏移向上对齐 min(align, 8)；结构总大小对齐最大成员对齐。"""
+    """按 AAPCS64 排布：字段偏移向上对齐 min(align, 16)；结构总大小对齐最大成员对齐。
+    第 104 轮：上限从 8 提到 16 —— struct waitq 带 __attribute__((aligned(WQ_OPAQUE_ALIGN)))、
+    WQ_OPAQUE_ALIGN=16（waitq.h），→ sizeof(waitq) 由 24 变 32（gcc 探针实测 sizeof=32 align=16）。"""
     off = 0
     max_align = 1
     for name, spec, align, _note in fields:
         size, a = size_align_of(spec, align)
-        a = min(a, 8)
+        a = min(a, 16)
         off = (off + a - 1) // a * a
         if a > max_align:
             max_align = a
@@ -195,7 +276,7 @@ def field_offsets(fields):
     off = 0
     for name, spec, align, _note in fields:
         size, a = size_align_of(spec, align)
-        a = min(a, 8)
+        a = min(a, 16)
         off = (off + a - 1) // a * a
         out[name] = off
         off += size
@@ -209,7 +290,7 @@ def field_offsets_nested(fields):
     off = 0
     for name, spec, align, _note in fields:
         size, a = size_align_of(spec, align)
-        a = min(a, 8)
+        a = min(a, 16)
         off = (off + a - 1) // a * a
         out[name] = off
         if isinstance(spec, str) and spec in STRUCTS:
@@ -273,15 +354,27 @@ def build_results():
                     basis="lock(lck_mtx_t 16B)@0x00, ref_count(os_refcnt_t 4B)@0x10, "
                           "active/ipc_active/halting/message_app_suspended 4×1B@0x14, "
                           "vtimers 4@0x18, loadTag 4@0x1c, task_uniqueid 8B@0x20 → map@0x28"))
-    # idx14 idx16 阻断
+    # idx14 / idx16：第 104 轮展开 ipc_port 前导链（ipc_object -> waitq union -> ipc_mqueue -> receiver union）
+    ip_off = field_offsets_nested(IPC_PORT_PREFIX)
+    kobj = ip_off["ip_kobject (union{uintptr_t ip_kobject; struct ipc_port* ip_nsrequest})"]
     res.append(dict(idx=14, name="off_ipc_port_ip_kobject", who="struct ipc_port", path="ip_kobject",
-                    value=None, resolved=False,
-                    cond="依赖 struct ipc_object / struct waitq / struct ipc_mqueue 三个未展开尺寸",
-                    basis=BLOCKED["struct ipc_object"] + "；" + BLOCKED["struct waitq"] + "；" + BLOCKED["struct ipc_mqueue"]))
+                    value=kobj, resolved=True,
+                    cond="arm64 RELEASE（__x86_64__=0；MACH_KERNEL_PRIVATE=1；WQ_OPAQUE_ALIGN=16）："
+                         "ipc_object 16B align8 → ip_waitq union 32B align16 → ipc_mqueue 32B → ip_receiver union 8B",
+                    basis="ipc_port.h:119-166 前导：ip_object 16B@0x00 + "
+                          "union{WAITQ_FLAGS; struct waitq} 32B align16@0x10 + ip_messages 32B@0x30 + "
+                          "ip_receiver union 8B@0x50 → ip_kobject@0x58。"
+                          "分结构：" + RESOLVED_104["struct ipc_object"] + "；" +
+                          RESOLVED_104["struct waitq"] + "；" + RESOLVED_104["struct ipc_mqueue"] +
+                          "。gcc 13.3.0 探针 .slb-scratch/round104_layout_probe.c offsetof(ipc_port,ip_kobject)=0x58"))
     res.append(dict(idx=16, name="off_ipc_port_ip_nsrequest", who="struct ipc_port", path="ip_nsrequest",
-                    value=None, resolved=False,
-                    cond="同 ip_kobject（xnu-12377 里二者同一个 union：ipc_port.h:162-166）",
-                    basis="xnu-12377 ipc_port.h:162-166 在同一 union → 与 ip_kobject 同偏移；阻断点同上"))
+                    value=kobj, resolved=True,
+                    cond="同 ip_kobject（xnu-12377 ipc_port.h:163-166 同一 union：uintptr_t ip_kobject / "
+                         "struct ipc_port* ip_nsrequest）",
+                    basis="ipc_port.h:163-166 union 两成员同址 → ip_nsrequest@0x58 == ip_kobject@0x58；"
+                          "前导链同一：ipc_object 16B + waitq 32B（hw_lck_ticket_t 4B @ticket_lock.h:116-131、"
+                          "struct klist 8B @bsd/sys/event.h:375）+ ipc_mqueue 32B + ip_receiver 8B；"
+                          "gcc 探针实测 offsetof(ipc_port,ip_nsrequest)=0x58"))
     # idx17
     res.append(dict(idx=17, name="off_vm_map_hdr", who="struct _vm_map", path="hdr", value=vo["hdr"], resolved=True,
                     cond="MACH_KERNEL_PRIVATE（内核）→ lck_rw_t 真定义；arm64 → sizeof(lck_rw_t)=16（lock_rw.h:65 头注）",
@@ -336,15 +429,15 @@ def main(argv):
         print("  %-24s %s" % (k, v))
 
     if "--check" in argv:
-        # 只用来自检：resolved 项必须有值、unresolved 项必须无值、数量 8/10
+        # 只用来自检：resolved 项必须有值、unresolved 项必须无值、第 104 轮起数量 10/10
         bad = []
         for r in res:
             if r["resolved"] and r["value"] is None:
                 bad.append(r["name"] + ": resolved but no value")
             if (not r["resolved"]) and r["value"] is not None:
                 bad.append(r["name"] + ": unresolved but has value")
-        if n_res != 8 or len(res) != 10:
-            bad.append("count mismatch: resolved=%d total=%d (expect 8/10)" % (n_res, len(res)))
+        if n_res != 10 or len(res) != 10:
+            bad.append("count mismatch: resolved=%d total=%d (expect 10/10)" % (n_res, len(res)))
         for b in bad:
             print("CHECK FAIL: " + b)
         return 1 if bad else 0
