@@ -60,6 +60,17 @@
 
 > `walletkc` 是扩展示意命令（代码注释「全部 11 个命令 + walletkc 扩展」），不在旧版文档里，本轮补入。
 
+**`status` / `version` 后缀三段按 iOS 主版本的取值**（`VersionedOffsetProvider::SelectOffsetTable`）：
+
+| iOS 主版本 | 偏移源 | `offsets=<usable>/19` | `sample=<hits>/80` | `runtime=<0|1>` |
+|---|---|---|---|---|
+| 11–16 | 硬编码表（19 个字段偏移全非 0） | `19/19` | `0/80`（无样本 off_* 落盘） | `0` |
+| 17 / 18 / 26 | `OffsetProviderRuntimeXpf` 占位表（全 0，待 libxpf patchfinder 填充） | `0/19` | `0/80` | `1` |
+
+> `sim/linux_simulator.py` 用 `--profile <iOS 主版本>` 复现该对照：
+> `serve|selftest --profile 17.4` → `offsets=0/19 sample=0/80 runtime=1`；
+> 缺省 / `--profile 15` → `offsets=19/19 sample=0/80 runtime=0`（第 28 轮）。
+
 ### 1.4 数据传输
 
 ```

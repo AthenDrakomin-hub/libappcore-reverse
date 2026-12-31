@@ -47,12 +47,37 @@ SAMPLE_OFFSET_TOTAL = 80
 #   0 = 硬编码偏移表（iOS 11–16）；1 = OffsetProviderRuntimeXpf 占位表（iOS 17/18/26）
 OFFSET_RUNTIME_RESOLVE = 0
 
+# 第 28 轮：按 iOS 主版本切换 status / version 的三段取值（与 VersionedOffsetProvider 对齐）：
+#   11–16     → 硬编码表（19 个字段偏移全非 0）          → offsets=19/19 sample=0/80 runtime=0
+#   17/18/26  → OffsetProviderRuntimeXpf 占位表（全 0）   → offsets=0/19  sample=0/80 runtime=1
+# 每项 = (usable, total, sample_hits, sample_total, runtime)
+OFFSET_PROFILE_TABLE = {}
+for _v in ("11", "12", "13", "14", "15", "16"):
+    OFFSET_PROFILE_TABLE[_v] = (19, 19, 0, 80, 0)
+for _v in ("17", "18", "26"):
+    OFFSET_PROFILE_TABLE[_v] = (0, 19, 0, 80, 1)
+DEFAULT_OFFSET_PROFILE = "15"
 
-def offset_status_line():
-    return "offsets=%d/%d sample=%d/%d runtime=%d" % (
-        OFFSET_FIELDS_USABLE, OFFSET_FIELDS_TOTAL,
-        SAMPLE_OFFSET_HITS, SAMPLE_OFFSET_TOTAL,
-        OFFSET_RUNTIME_RESOLVE)
+
+def resolve_offset_profile(profile=None):
+    """第 28 轮：profile（如 "17.4" / "17" / "iOS 17.4"）→ 主版本串；空/未知 → 默认 "15"。"""
+    if profile is None:
+        return DEFAULT_OFFSET_PROFILE
+    key = str(profile).strip()
+    if key.lower().startswith("ios"):
+        key = key[3:].strip()
+    major = key.split(".")[0].strip()
+    return major if major in OFFSET_PROFILE_TABLE else DEFAULT_OFFSET_PROFILE
+
+
+def offset_profile_values(profile=None):
+    """第 28 轮：按主版本取 (usable, total, sample_hits, sample_total, runtime)。"""
+    return OFFSET_PROFILE_TABLE[resolve_offset_profile(profile)]
+
+
+def offset_status_line(profile=None):
+    u, t, sh, st, rt = offset_profile_values(profile)
+    return "offsets=%d/%d sample=%d/%d runtime=%d" % (u, t, sh, st, rt)
 
 # WalletKeychainExtractor::kWalletPatterns（agrp 子串 → 钱包名）
 WALLET_PATTERNS = [
@@ -582,11 +607,13 @@ def do_upload(root, upload_base, type_):
 # ---------------------------------------------------------------------------
 
 class SimServer:
-    def __init__(self, root, port=1337, upload_base=None, host="0.0.0.0"):
+    def __init__(self, root, port=1337, upload_base=None, host="0.0.0.0", profile=None):
         self.root = root
         self.port = port
         self.upload_base = upload_base
         self.host = host
+        # 第 28 轮：iOS 主版本档（None → 默认 15 硬编码表）→ status / version 三段取值
+        self.profile = profile
         self.sock = None
         self.running = False
         self.thread = None
@@ -636,9 +663,9 @@ class SimServer:
                            "memo", "sms", "contacts", "location", "wallet", "walletkc"):
                 return  # 未知命令：静默关闭（对齐 AcqViewCntrlr）
             if cmd == "status":
-                conn.sendall(("exploited " + offset_status_line()).encode())
+                conn.sendall(("exploited " + offset_status_line(self.profile)).encode())
             elif cmd == "version":
-                conn.sendall((AGENT_VERSION + " " + offset_status_line()).encode())
+                conn.sendall((AGENT_VERSION + " " + offset_status_line(self.profile)).encode())
             elif cmd == "metadata":
                 conn.sendall(collect_metadata(self.root).encode())
             elif cmd == "memo":
@@ -712,7 +739,7 @@ def _start_upload_receiver():
     return srv, "http://127.0.0.1:%d" % srv.server_address[1]
 
 
-def selftest(root, upload_base=None):
+def selftest(root, upload_base=None, profile=None):
     checks = []
     srv = None
     if not upload_base:
@@ -721,8 +748,10 @@ def selftest(root, upload_base=None):
     def add(name, ok, detail):
         checks.append({"cmd": name, "ok": bool(ok), "detail": detail})
 
-    add("status", True, "exploited")
-    add("version", True, AGENT_VERSION)
+    off_line = offset_status_line(profile)
+    add("status", off_line.count("=") == 3 and off_line.endswith(("runtime=0", "runtime=1")),
+        "exploited " + off_line)
+    add("version", off_line.count("=") == 3, AGENT_VERSION + " " + off_line)
 
     meta = collect_metadata(root)
     add("metadata", json.loads(meta).get("exploited") is True, "%d bytes" % len(meta))
@@ -772,10 +801,14 @@ def main():
     p.add_argument("--host", default="0.0.0.0")
     p.add_argument("--upload-base", default="")
     p.add_argument("--init", action="store_true", help="先重建模拟数据")
+    p.add_argument("--profile", default="",
+                   help="第 28 轮：iOS 主版本档（11-16 → offsets=19/19 runtime=0；17/18/26 → offsets=0/19 runtime=1）")
     p2 = sub.add_parser("selftest")
     p2.add_argument("--root", default="simdata/ios")
     p2.add_argument("--upload-base", default="")
     p2.add_argument("--init", action="store_true")
+    p2.add_argument("--profile", default="",
+                    help="第 28 轮：iOS 主版本档（同 serve --profile）")
     p3 = sub.add_parser("wext")
     p3.add_argument("op", choices=["pack", "unpack"])
     p3.add_argument("src")
@@ -796,7 +829,7 @@ def main():
     if args.action == "selftest":
         if args.init or not os.path.isdir(args.root):
             simenv.build_env(args.root)
-        checks = selftest(args.root, args.upload_base or None)
+        checks = selftest(args.root, args.upload_base or None, args.profile or None)
         ok = all(c["ok"] for c in checks)
         for c in checks:
             print("[%s] %-12s %s" % ("OK " if c["ok"] else "FAIL", c["cmd"], c["detail"]))
@@ -806,9 +839,11 @@ def main():
     if args.action == "serve":
         if args.init or not os.path.isdir(args.root):
             simenv.build_env(args.root)
-        srv = SimServer(args.root, args.port, args.upload_base or None, args.host).start()
-        print("Running server on port %d (root=%s, upload_base=%s)" % (
-            args.port, args.root, args.upload_base or "-"), flush=True)
+        srv = SimServer(args.root, args.port, args.upload_base or None, args.host,
+                        args.profile or None).start()
+        print("Running server on port %d (root=%s, upload_base=%s, profile=%s)" % (
+            args.port, args.root, args.upload_base or "-",
+            resolve_offset_profile(args.profile)), flush=True)
         try:
             while True:
                 time.sleep(3600)

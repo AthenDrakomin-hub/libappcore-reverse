@@ -175,6 +175,47 @@ def main():
         up = json.loads(r)
         check("upload.memo", up["uploaded"] == ["memo"] and len(RECEIVED) == 1,
               str(up.get("uploaded")))
+
+        # ---- 第 28 轮：--profile 按 iOS 主版本切三段取值 ----
+        # 表驱动解析（不起进程）
+        sys.path.insert(0, os.path.join(ROOT, "sim"))
+        import linux_simulator as _L
+        check("profile.resolve", _L.resolve_offset_profile("17.4") == "17"
+              and _L.resolve_offset_profile("iOS 18.2") == "18"
+              and _L.resolve_offset_profile("26") == "26"
+              and _L.resolve_offset_profile("15.4.1") == "15"
+              and _L.resolve_offset_profile(None) == "15"
+              and _L.resolve_offset_profile("99.1") == "15",
+              "17.4→%s iOS18.2→%s 26→%s None→%s 99.1→%s" % (
+                  _L.resolve_offset_profile("17.4"), _L.resolve_offset_profile("iOS 18.2"),
+                  _L.resolve_offset_profile("26"), _L.resolve_offset_profile(None),
+                  _L.resolve_offset_profile("99.1")))
+        check("profile.line15", _L.offset_status_line("16.7") == "offsets=19/19 sample=0/80 runtime=0",
+              _L.offset_status_line("16.7"))
+        check("profile.line17", _L.offset_status_line("17") == "offsets=0/19 sample=0/80 runtime=1",
+              _L.offset_status_line("17"))
+        check("profile.line26", _L.offset_status_line("26.1") == "offsets=0/19 sample=0/80 runtime=1",
+              _L.offset_status_line("26.1"))
+
+        # 端到端：另起一个 --profile 17.4 的 serve，status / version 应走 RuntimeXpf 档
+        port2 = free_port()
+        proc2 = subprocess.Popen([sys.executable, SIM, "serve", "--root", root, "--port", str(port2),
+                                  "--host", "127.0.0.1", "--profile", "17.4"],
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        try:
+            if wait_port(port2):
+                r = send_cmd(port2, "status").decode()
+                check("profile17.status", r == "exploited offsets=0/19 sample=0/80 runtime=1", r)
+                r = send_cmd(port2, "version").decode()
+                check("profile17.version", r == "2.6.1 offsets=0/19 sample=0/80 runtime=1", r)
+            else:
+                check("profile17.status", False, "simulator(profile=17.4) not listening")
+        finally:
+            proc2.terminate()
+            try:
+                proc2.wait(timeout=3)
+            except Exception:
+                proc2.kill()
     finally:
         proc.terminate()
         try:

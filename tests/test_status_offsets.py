@@ -175,31 +175,75 @@ def main():
     # ---- 3. simulator ----
     check("OFFSET_FIELDS_USABLE = 19" in sim, "linux_simulator.py 缺 OFFSET_FIELDS_USABLE = 19")
     check("OFFSET_FIELDS_TOTAL = 19" in sim, "linux_simulator.py 缺 OFFSET_FIELDS_TOTAL = 19")
-    check("def offset_status_line():" in sim, "linux_simulator.py 缺 offset_status_line()")
+    check("def offset_status_line(profile=None):" in sim, "linux_simulator.py 缺 offset_status_line(profile)")
+    check("def offset_status_line():" not in sim,
+          "linux_simulator.py 仍残留无参 offset_status_line()（第 28 轮应带 profile）")
     check("SAMPLE_OFFSET_HITS = 0" in sim, "linux_simulator.py 缺 SAMPLE_OFFSET_HITS = 0")
     check("SAMPLE_OFFSET_TOTAL = 80" in sim, "linux_simulator.py 缺 SAMPLE_OFFSET_TOTAL = 80")
     check('"offsets=%d/%d sample=%d/%d" % (' not in sim,
           "offset_status_line 仍残留第 24 轮旧格式串（缺 runtime= 段）")
-    check("OFFSET_FIELDS_USABLE, OFFSET_FIELDS_TOTAL," in sim and
-          "SAMPLE_OFFSET_HITS, SAMPLE_OFFSET_TOTAL," in sim and
-          "OFFSET_RUNTIME_RESOLVE)" in sim,
-          "offset_status_line 未同时填 offsets / sample / runtime 五项")
+    check("OFFSET_FIELDS_USABLE, OFFSET_FIELDS_TOTAL," not in sim and
+          "SAMPLE_OFFSET_HITS, SAMPLE_OFFSET_TOTAL," not in sim,
+          "offset_status_line 仍残留第 27 轮的常量直填写法（第 28 轮应走 profile 表）")
     check("OFFSET_RUNTIME_RESOLVE = 0" in sim,
           "linux_simulator.py 缺 OFFSET_RUNTIME_RESOLVE = 0")
     check('"offsets=%d/%d sample=%d/%d runtime=%d" % (' in sim,
           "offset_status_line 格式串不对（应为 offsets=%d/%d sample=%d/%d runtime=%d）")
-    check("OFFSET_RUNTIME_RESOLVE)" in sim,
-          "offset_status_line 未填 OFFSET_RUNTIME_RESOLVE 第五项")
-    check('("exploited " + offset_status_line()).encode()' in sim,
-          "simulator 的 status 输出未拼 offsets 后缀")
-    check('(AGENT_VERSION + " " + offset_status_line()).encode()' in sim,
-          "simulator 的 version 输出未拼 offsets 后缀")
+    # 第 28 轮：offset_status_line 改为走 OFFSET_PROFILE_TABLE（参数化），不再直接引用旧的 4 个常量
+    check("OFFSET_RUNTIME_RESOLVE)" not in sim,
+          "offset_status_line 仍直接引用 OFFSET_RUNTIME_RESOLVE（第 28 轮应走 profile 表）")
+    check('("exploited " + offset_status_line(self.profile)).encode()' in sim,
+          "simulator 的 status 输出未拼 offsets 后缀（第 28 轮：应带 self.profile）")
+    check('(AGENT_VERSION + " " + offset_status_line(self.profile)).encode()' in sim,
+          "simulator 的 version 输出未拼 offsets 后缀（第 28 轮：应带 self.profile）")
+
+    # ---- 3b. 第 28 轮：profile 按 iOS 主版本切三段取值 ----
+    check("OFFSET_PROFILE_TABLE = {}" in sim, "linux_simulator.py 缺 OFFSET_PROFILE_TABLE")
+    check('DEFAULT_OFFSET_PROFILE = "15"' in sim, 'linux_simulator.py 缺 DEFAULT_OFFSET_PROFILE = "15"')
+    check('for _v in ("11", "12", "13", "14", "15", "16"):' in sim,
+          "profile 表缺 11–16 硬编码档")
+    check('for _v in ("17", "18", "26"):' in sim, "profile 表缺 17/18/26 RuntimeXpf 档")
+    check("OFFSET_PROFILE_TABLE[_v] = (19, 19, 0, 80, 0)" in sim,
+          "11–16 档取值应为 (19, 19, 0, 80, 0)")
+    check("OFFSET_PROFILE_TABLE[_v] = (0, 19, 0, 80, 1)" in sim,
+          "17/18/26 档取值应为 (0, 19, 0, 80, 1)")
+    check("def resolve_offset_profile(profile=None):" in sim, "linux_simulator.py 缺 resolve_offset_profile")
+    check("def offset_profile_values(profile=None):" in sim, "linux_simulator.py 缺 offset_profile_values")
+    check("def offset_status_line(profile=None):" in sim,
+          "offset_status_line 应带 profile 形参（第 28 轮）")
+    check("u, t, sh, st, rt = offset_profile_values(profile)" in sim,
+          "offset_status_line 未走 offset_profile_values(profile)")
+    check('"offsets=%d/%d sample=%d/%d runtime=%d" % (u, t, sh, st, rt)' in sim,
+          "offset_status_line 格式串不对（第 28 轮）")
+    check('p.add_argument("--profile", default="",' in sim,
+          "serve 子命令缺 --profile 参数")
+    check('p2.add_argument("--profile", default="",' in sim,
+          "selftest 子命令缺 --profile 参数")
+    check("def __init__(self, root, port=1337, upload_base=None, host=\"0.0.0.0\", profile=None):" in sim,
+          "SimServer.__init__ 缺 profile 形参")
+    check("self.profile = profile" in sim, "SimServer 缺 self.profile 赋值")
+    check("srv = SimServer(args.root, args.port, args.upload_base or None, args.host," in sim,
+          "serve 未把 --profile 传给 SimServer")
+    check("def selftest(root, upload_base=None, profile=None):" in sim,
+          "selftest 签名缺 profile 形参")
+    check("checks = selftest(args.root, args.upload_base or None, args.profile or None)" in sim,
+          "main 未把 --profile 传给 selftest")
+    # PROTOCOL §1.3 取值对照
+    check("iOS 主版本" in proto and "17 / 18 / 26" in proto,
+          "PROTOCOL 缺 iOS 主版本 → 三段取值对照表")
+    check("--profile" in proto, "PROTOCOL 缺 simulator --profile 说明")
 
     # ---- 4. simulator 测试断言 ----
     check('r == "exploited offsets=19/19 sample=0/80 runtime=0"' in simtest,
           "test_1337_simulator.py 的 status 断言未更新为带 offsets+sample+runtime 后缀")
     check('r == "2.6.1 offsets=19/19 sample=0/80 runtime=0"' in simtest,
           "test_1337_simulator.py 的 version 断言未更新为带 offsets+sample+runtime 后缀")
+    check('r == "exploited offsets=0/19 sample=0/80 runtime=1"' in simtest,
+          "test_1337_simulator.py 缺 --profile 17.4 的 status 断言（第 28 轮）")
+    check('r == "2.6.1 offsets=0/19 sample=0/80 runtime=1"' in simtest,
+          "test_1337_simulator.py 缺 --profile 17.4 的 version 断言（第 28 轮）")
+    check('_L.resolve_offset_profile("17.4") == "17"' in simtest,
+          "test_1337_simulator.py 缺 resolve_offset_profile 表驱动断言")
 
     # ---- 5. PROTOCOL 契约 ----
     for row in ("| `status` | 无 |", "| `version` | 无 |"):

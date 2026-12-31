@@ -55,6 +55,8 @@ credentials/
 samples/
 .slb-scratch/
 会话全量.md
+# simulator 默认 --root 生成物（python3 sim/linux_simulator.py selftest|serve --init）
+simdata/
 
 # Python
 __pycache__/
