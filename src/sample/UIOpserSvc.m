@@ -16,6 +16,19 @@
 #import <string.h>
 #import <stdlib.h>
 
+// 第 82 轮：+version:inStart:end: 两处逐字同形的 6 行版本尾段比较块
+// （v 与 e 逐段比较前 3 段：vj < ej → YES；vj > ej → NO；全部相等 → YES）
+// 收口为文件内 static 函数 DPCompareVersionToEnd。
+static BOOL DPCompareVersionToEnd(NSArray<NSString*>* v, NSArray<NSString*>* e) {
+    for (NSUInteger j = 0; j < 3; j++) {
+        NSInteger vj = j < v.count ? [v[j] integerValue] : 0;
+        NSInteger ej = j < e.count ? [e[j] integerValue] : 0;
+        if (vj < ej) return YES;
+        if (vj > ej) return NO;
+    }
+    return YES;
+}
+
 #pragma mark - LKBoundHTTP
 
 @implementation LKBoundHTTP
@@ -259,23 +272,11 @@ static NSString* LKRunCommand(NSString* cmd) {
         if (vi < si) return NO;
         if (vi > si) {
             // 已 > start，再比 end
-            for (NSUInteger j = 0; j < 3; j++) {
-                NSInteger vj = j < v.count ? [v[j] integerValue] : 0;
-                NSInteger ej = j < e.count ? [e[j] integerValue] : 0;
-                if (vj < ej) return YES;
-                if (vj > ej) return NO;
-            }
-            return YES;
+            return DPCompareVersionToEnd(v, e);
         }
     }
     // version == start：还需满足 <= end
-    for (NSUInteger j = 0; j < 3; j++) {
-        NSInteger vj = j < v.count ? [v[j] integerValue] : 0;
-        NSInteger ej = j < e.count ? [e[j] integerValue] : 0;
-        if (vj < ej) return YES;
-        if (vj > ej) return NO;
-    }
-    return YES;
+    return DPCompareVersionToEnd(v, e);
 }
 
 // + (NSDictionary*)DPSupportedRanges  （样本字符串 :279）
