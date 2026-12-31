@@ -60,12 +60,35 @@ private:
     // 修改组列表
     void PatchGroups(kernel::IKernelMemory* km, uint64_t ucred, kernel::IOffsetProvider* off);
 
+public:
+    // ---- 第 33 轮：消费 KernelStructAccessor::SetLabelSandbox / SetLabelAMFI ----
+    //   cr_label 的两个 perpolicy 指针（l_perpolicy[0] sandbox / l_perpolicy[1] AMFI）
+    //   BackupLabel  : 读两个 label 指针存备份（label_backed_ = 至少读到一个）
+    //   PatchLabel   : 把两个指针写成给定值（0 = 无 label；走 SetLabelSandbox / SetLabelAMFI）
+    //   RestoreLabel : 写回备份值（未备份 → 跳过不写）
+    void BackupLabel(kernel::IKernelMemory* km, uint64_t ucred,
+                     kernel::IOffsetProvider* offsets);
+    void PatchLabel(kernel::IKernelMemory* km, uint64_t ucred,
+                    kernel::IOffsetProvider* offsets,
+                    uint64_t sandbox_label, uint64_t amfi_label);
+    void RestoreLabel(kernel::IKernelMemory* km, uint64_t ucred,
+                      kernel::IOffsetProvider* offsets);
+    uint64_t OrigLabelSandbox() const { return orig_label_sandbox_; }
+    uint64_t OrigLabelAMFI() const { return orig_label_amfi_; }
+    bool LabelBacked() const { return label_backed_; }
+
+private:
     // 备份数据
     uint32_t orig_uid_;
     uint32_t orig_ruid_;
     uint32_t orig_svuid_;
     uint32_t orig_gid_;
     uint8_t orig_groups_[64];
+
+    // 第 33 轮：cr_label 两个 perpolicy 指针的备份
+    uint64_t orig_label_sandbox_;
+    uint64_t orig_label_amfi_;
+    bool label_backed_;
 
     // 第 21 轮：偏移消费路径开关（默认走 KernelStructAccessor）
     bool use_accessor_;

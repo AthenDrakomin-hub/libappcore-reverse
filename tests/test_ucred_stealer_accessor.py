@@ -60,7 +60,9 @@ def func_body(src, name):
     return ""
 
 
-FUNCS = ["FindCurrentProc", "Steal", "BackupUcred", "RestoreUcred", "PatchUID", "PatchGroups"]
+FUNCS = ["FindCurrentProc", "Steal", "BackupUcred", "RestoreUcred", "PatchUID", "PatchGroups",
+         # 第 33 轮：cr_label 两个 perpolicy 指针（消费 SetLabelSandbox / SetLabelAMFI）
+         "BackupLabel", "PatchLabel", "RestoreLabel"]
 
 
 def main():
@@ -108,7 +110,7 @@ def main():
     ):
         check(old_pat in cpp, f"旧直读路径丢失: {old_pat}")
     n_legacy = cpp.count("// 旧路径（SetUseAccessor(false) 时回滚使用")
-    check(n_legacy == 6, f"回滚注释数应为 6，实际 {n_legacy}")
+    check(n_legacy == 9, f"回滚注释数应为 9（第 33 轮 +3=label 三函数），实际 {n_legacy}")
 
     # ---- 4. Steal 的 0 偏移拒绝 + PatchGroups 走 SetUcredGroups ----
     sb = func_body(cpp, "Steal")
@@ -136,6 +138,66 @@ def main():
     check("acc.SetUcredSVUID(ucred, orig_svuid_)" in ru, "RestoreUcred 未走 SetUcredSVUID")
     check("acc.SetUcredGID(ucred, orig_gid_)" in ru, "RestoreUcred 未走 SetUcredGID")
 
+    # ---- 4b. 第 33 轮：KernelUcredStealer 消费 label setter ----
+    bh = read("include/permissions/KernelUcredStealer.h")
+    check("void BackupLabel(kernel::IKernelMemory* km, uint64_t ucred," in bh,
+          "KernelUcredStealer.h 缺 BackupLabel 声明（第 33 轮）")
+    check("void PatchLabel(kernel::IKernelMemory* km, uint64_t ucred," in bh,
+          "KernelUcredStealer.h 缺 PatchLabel 声明（第 33 轮）")
+    check("void RestoreLabel(kernel::IKernelMemory* km, uint64_t ucred," in bh,
+          "KernelUcredStealer.h 缺 RestoreLabel 声明（第 33 轮）")
+    check("uint64_t OrigLabelSandbox() const" in bh, "缺 OrigLabelSandbox 访问器")
+    check("uint64_t OrigLabelAMFI() const" in bh, "缺 OrigLabelAMFI 访问器")
+    check("bool LabelBacked() const" in bh, "缺 LabelBacked 访问器")
+    check("uint64_t orig_label_sandbox_;" in bh, "缺 orig_label_sandbox_ 成员")
+    check("uint64_t orig_label_amfi_;" in bh, "缺 orig_label_amfi_ 成员")
+    check("bool label_backed_;" in bh, "缺 label_backed_ 成员")
+    check("orig_label_sandbox_(0)" in m.group(1) if m else False,
+          "构造函数未初始化 orig_label_sandbox_(0)")
+    check("orig_label_amfi_(0)" in m.group(1) if m else False,
+          "构造函数未初始化 orig_label_amfi_(0)")
+    check("label_backed_(false)" in m.group(1) if m else False,
+          "构造函数未初始化 label_backed_(false)")
+
+    bl = func_body(cpp, "BackupLabel")
+    check("acc.UcredLabelSandbox(ucred, &sbx)" in bl,
+          "BackupLabel 的 accessor 分支未走 UcredLabelSandbox")
+    check("acc.UcredLabelAMFI(ucred, &amfi)" in bl,
+          "BackupLabel 的 accessor 分支未走 UcredLabelAMFI")
+    check("label_backed_ = ok_s || ok_a;" in bl,
+          "BackupLabel 未把 label_backed_ 置为 ok_s || ok_a")
+    check("orig_label_sandbox_ = km->Read<uint64_t>(ucred + offsets->LabelSandbox())" in bl,
+          "BackupLabel 缺旧路径 LabelSandbox 直读")
+    check("orig_label_amfi_ = km->Read<uint64_t>(ucred + offsets->LabelAMFI())" in bl,
+          "BackupLabel 缺旧路径 LabelAMFI 直读")
+
+    pl = func_body(cpp, "PatchLabel")
+    check("acc.SetLabelSandbox(ucred, sandbox_label)" in pl,
+          "PatchLabel 的 accessor 分支未走 SetLabelSandbox（第 26 轮 setter 未消费）")
+    check("acc.SetLabelAMFI(ucred, amfi_label)" in pl,
+          "PatchLabel 的 accessor 分支未走 SetLabelAMFI（第 26 轮 setter 未消费）")
+    check("km->Write<uint64_t>(ucred + offsets->LabelSandbox(), sandbox_label)" in pl,
+          "PatchLabel 缺旧路径 LabelSandbox 直写")
+    check("km->Write<uint64_t>(ucred + offsets->LabelAMFI(), amfi_label)" in pl,
+          "PatchLabel 缺旧路径 LabelAMFI 直写")
+
+    rl = func_body(cpp, "RestoreLabel")
+    check("if (!label_backed_)" in rl, "RestoreLabel 缺未备份跳过判断")
+    check("acc.SetLabelSandbox(ucred, orig_label_sandbox_)" in rl,
+          "RestoreLabel 的 accessor 分支未走 SetLabelSandbox")
+    check("acc.SetLabelAMFI(ucred, orig_label_amfi_)" in rl,
+          "RestoreLabel 的 accessor 分支未走 SetLabelAMFI")
+    check("km->Write<uint64_t>(ucred + offsets->LabelSandbox(), orig_label_sandbox_)" in rl,
+          "RestoreLabel 缺旧路径 LabelSandbox 直写")
+    check("km->Write<uint64_t>(ucred + offsets->LabelAMFI(), orig_label_amfi_)" in rl,
+          "RestoreLabel 缺旧路径 LabelAMFI 直写")
+
+    # 第 26 轮的 label setter 现在有了消费方（此前只有 KernelStructAccessor 内部测试）
+    check("SetLabelSandbox" in acc_h and "KernelStructAccessor::SetLabelSandbox(" in acc_cpp,
+          "KernelStructAccessor 的 SetLabelSandbox 丢失")
+    check("SetLabelAMFI" in acc_h and "KernelStructAccessor::SetLabelAMFI(" in acc_cpp,
+          "KernelStructAccessor 的 SetLabelAMFI 丢失")
+
     # KernelStructAccessor 新增 SetUcredGroups（第 21 轮）+ SetUcredRUID/SVUID（第 23 轮）
     check("SetUcredGroups" in acc_h, "KernelStructAccessor.h 缺 SetUcredGroups")
     check("KernelStructAccessor::SetUcredGroups(" in acc_cpp,
@@ -152,6 +214,12 @@ def main():
         check("[ucred_stealer_accessor_test] checks=" in t, "C++ 单测缺统计行")
         check("SetUseAccessor(false)" in t, "C++ 单测缺回滚开关断言")
         check("w.km.read_calls == 0" in t, "C++ 单测缺「0 偏移不下发读请求」断言")
+        check("第 33 轮：消费 label setter" in t, "C++ 单测缺第 33 轮 label 段")
+        check("st.BackupLabel(&w.km, U, &w.off)" in t, "C++ 单测缺 BackupLabel 调用")
+        check("st.PatchLabel(&w.km, U, &w.off," in t, "C++ 单测缺 PatchLabel 调用")
+        check("st.RestoreLabel(&w.km, U, &w.off)" in t, "C++ 单测缺 RestoreLabel 调用")
+        check("uint64_t GetU64(uint64_t addr) const" in t, "C++ 单测的 MockKernelMemory 缺 GetU64")
+        check("st3.LabelBacked()" in t or "st3.LabelBacked()" in t, "C++ 单测缺空指针用例")
 
         exe = SCRATCH / "ucred_stealer_accessor_test"
         cmd = [
@@ -179,7 +247,7 @@ def main():
                 n_checks, n_fails = int(m2.group(1)), int(m2.group(2))
                 print(f"[ucred_stealer_accessor_test] checks={n_checks} fails={n_fails}")
                 check(n_fails == 0, f"C++ 单测失败 {n_fails} 项")
-                check(n_checks >= 48, f"C++ 断言数 {n_checks} < 48")
+                check(n_checks >= 75, f"C++ 断言数 {n_checks} < 75")
 
     print(f"[test_ucred_stealer_accessor] checks={checks} fails={len(fails)}")
     return 0 if not fails else 1

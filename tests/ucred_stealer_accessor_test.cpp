@@ -56,6 +56,14 @@ public:
         }
         return v;
     }
+    uint64_t GetU64(uint64_t addr) const {
+        uint64_t v = 0;
+        for (int i = 0; i < 8; i++) {
+            auto it = mem.find(addr + i);
+            if (it != mem.end()) ((uint8_t*)&v)[i] = it->second;
+        }
+        return v;
+    }
 
     ssize_t Read(uint64_t addr, void* buf, size_t len) override {
         read_calls++;
@@ -137,6 +145,8 @@ struct FakeWorld {
         km.PutU32(UCRED + 0x20, 501);           // svuid
         km.PutU32(UCRED + 0x24, 20);            // gid = staff
         for (int i = 0; i < 16; i++) km.PutU32(UCRED + 0x28 + 4 * i, 20);  // groups
+        km.PutU64(UCRED + 0x78, 0x11110000ULL); // 第 33 轮：label sandbox（perpolicy[0]）
+        km.PutU64(UCRED + 0x80, 0x22220000ULL); // 第 33 轮：label AMFI（perpolicy[1]）
     }
 };
 
@@ -281,6 +291,95 @@ int main() {
         CHECK(acc.UsableFieldCount() == 19);
         CHECK(acc.UcredOfProc(FakeWorld::PROCME) == FakeWorld::UCRED);
         CHECK(acc.FindProcByPid(FakeWorld::ALLPROC, (uint32_t)getpid()) == FakeWorld::PROCME);
+    }
+
+    // ========================================================================
+    // 8. 第 33 轮：消费 label setter（BackupLabel / PatchLabel / RestoreLabel）
+    // ========================================================================
+    {
+        FakeWorld w;
+        const uint64_t U = FakeWorld::UCRED;
+        KernelUcredStealer st;
+        CHECK(w.km.GetU64(U + 0x78) == 0x11110000ULL);
+        CHECK(w.km.GetU64(U + 0x80) == 0x22220000ULL);
+        CHECK(!st.LabelBacked());
+
+        // 未备份先 Restore → 跳过、不写
+        w.km.write_calls = 0;
+        st.RestoreLabel(&w.km, U, &w.off);
+        CHECK(w.km.write_calls == 0);
+        CHECK(w.km.GetU64(U + 0x78) == 0x11110000ULL);
+
+        // BackupLabel（accessor：UcredLabelSandbox / UcredLabelAMFI）
+        st.BackupLabel(&w.km, U, &w.off);
+        CHECK(st.LabelBacked());
+        CHECK(st.OrigLabelSandbox() == 0x11110000ULL);
+        CHECK(st.OrigLabelAMFI() == 0x22220000ULL);
+
+        // PatchLabel（accessor：SetLabelSandbox / SetLabelAMFI）
+        st.PatchLabel(&w.km, U, &w.off, 0xaaaa0000ULL, 0xbbbb0000ULL);
+        CHECK(w.km.GetU64(U + 0x78) == 0xaaaa0000ULL);
+        CHECK(w.km.GetU64(U + 0x80) == 0xbbbb0000ULL);
+
+        // RestoreLabel → 写回备份
+        st.RestoreLabel(&w.km, U, &w.off);
+        CHECK(w.km.GetU64(U + 0x78) == 0x11110000ULL);
+        CHECK(w.km.GetU64(U + 0x80) == 0x22220000ULL);
+
+        // 0 值 patch（清 label）
+        st.PatchLabel(&w.km, U, &w.off, 0, 0);
+        CHECK(w.km.GetU64(U + 0x78) == 0);
+        CHECK(w.km.GetU64(U + 0x80) == 0);
+
+        // 19 偏移全 0（未解析）：BackupLabel 不读、PatchLabel/RestoreLabel 不写
+        FakeWorld w2;
+        w2.off.zero = true;
+        KernelUcredStealer st2;
+        w2.km.read_calls = 0;
+        st2.BackupLabel(&w2.km, U, &w2.off);
+        CHECK(w2.km.read_calls == 0);
+        CHECK(!st2.LabelBacked());
+        w2.km.write_calls = 0;
+        st2.PatchLabel(&w2.km, U, &w2.off, 0x1, 0x2);
+        st2.RestoreLabel(&w2.km, U, &w2.off);
+        CHECK(w2.km.write_calls == 0);
+        CHECK(w2.km.GetU64(U + 0x78) == 0x11110000ULL);
+
+        // 空指针
+        KernelUcredStealer st3;
+        st3.BackupLabel(nullptr, U, &w.off);
+        st3.PatchLabel(&w.km, U, nullptr, 0x1, 0x2);
+        st3.RestoreLabel(nullptr, U, &w.off);
+        CHECK(!st3.LabelBacked());
+    }
+
+    // ========================================================================
+    // 9. 第 33 轮：回滚开关 SetUseAccessor(false) → label 旧直读路径仍可用
+    // ========================================================================
+    {
+        FakeWorld w;
+        const uint64_t U = FakeWorld::UCRED;
+        KernelUcredStealer st;
+        st.SetUseAccessor(false);
+        st.BackupLabel(&w.km, U, &w.off);
+        CHECK(st.LabelBacked());
+        CHECK(st.OrigLabelSandbox() == 0x11110000ULL);
+        CHECK(st.OrigLabelAMFI() == 0x22220000ULL);
+        st.PatchLabel(&w.km, U, &w.off, 0xcccc0000ULL, 0xdddd0000ULL);
+        CHECK(w.km.GetU64(U + 0x78) == 0xcccc0000ULL);
+        CHECK(w.km.GetU64(U + 0x80) == 0xdddd0000ULL);
+        st.RestoreLabel(&w.km, U, &w.off);
+        CHECK(w.km.GetU64(U + 0x78) == 0x11110000ULL);
+        CHECK(w.km.GetU64(U + 0x80) == 0x22220000ULL);
+
+        // 旧路径 0 偏移仍会读写（与第 20 轮前一致）
+        FakeWorld w2;
+        w2.off.zero = true;
+        KernelUcredStealer st2;
+        st2.SetUseAccessor(false);
+        w2.km.read_calls = 0;
+        st2.BackupLabel(&w2.km, U, &w2.off);
+        CHECK(w2.km.read_calls > 0);
     }
 
     printf("[ucred_stealer_accessor_test] checks=%d fails=%d\n", g_checks, g_fails);
