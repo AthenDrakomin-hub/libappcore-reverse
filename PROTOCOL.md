@@ -589,6 +589,28 @@
 > 26.0.1 三个 build 内容抽查 / 未知版本与 `version==nullptr` → nullptr 且 `*count == 0` / `count==nullptr` 不崩 /
 > `BuildSupported` 6 条 / `Catalog(&n)` → 5 项与 priority 100..60）。计数与返回值逐字节不变，对外协议输出不变。
 
+> 第 71 轮（实现收口，不改协议输出）：`src/permissions/SecuritydFirstPath.cpp` 两处 SpringBoard RC 未就绪计划收口。
+> 新增文件内 `static SecuritydCopyPlan SbRcNotReadyPlan()`（`make_plan` 定义之后、`PlanForVersion` 之前）：体内
+> `return make_plan(SecuritydPhase::kSpringBoardRc, SecuritydBlock::kSbRcNotReady, "securityd copy skipped: SpringBoard RemoteCall not ready", 2399);`
+> （样本行号 :2399，与 `include/permissions/SecuritydFirstPath.h` 注释所引原串一致）。两处改写：
+> ① `if (beh.minimal_helper_only)` 分支（iOS 18 / 26）内 `if (!st.sb_rc_ready) { return make_plan(… kSpringBoardRc … 2399); }`
+> → `if (!st.sb_rc_ready) { return SbRcNotReadyPlan(); }`（前置 `if (!st.helper_failed)` 与后续
+> `kSecuritydAttach :2774` 原样保留）；② `if (beh.securityd_first)` 分支（iOS 17）内同形调用 →
+> `return SbRcNotReadyPlan();`（后续 `kSecuritydAttach :2773` 原样保留）。全文件 `make_plan(` 计 13（1 定义 + 1 helper +
+> 11 调用）、`SbRcNotReadyPlan` 计 3（1 定义 + 2 调用）、样本原串计 1、`2399` 代码内计 1、
+> `SecuritydPhase::kSpringBoardRc` 计 2（helper + `PhaseName` case）、`SecuritydBlock::kSbRcNotReady` 计 2
+> （helper + `BlockName` case）。新增 `tests/test_securityd_sbrc_plan.py`（33 断言：helper 形态（make_plan 1 处 /
+> return 1 处 / 原串 + 2399 在体内）+ 两处调用点在各自分支块且顺序为 `helper_failed` → `sb_rc_ready` →
+> `kSecuritydAttach`（iOS 18）与 `sb_rc_ready` → `kSecuritydAttach`（iOS 17）+ 计数与位置序
+> `make_plan` 定义 < `SbRcNotReadyPlan` < `PlanForVersion`；C++ 探针直接 `g++` 编译 `SecuritydFirstPath.cpp` +
+> `VersionSupport.cpp` + 探针 main：iOS 18 `"18.4"` / iOS 26 `"26.0.1"` helper_failed=false → `kIos18HelperFirst :2206`、
+> helper_failed=true && !sb_rc_ready → `kSpringBoardRc`/`kSbRcNotReady :2399`、helper_failed && sb_rc_ready →
+> `kSecuritydAttach :2774`；iOS 17 `"17.3.1"` !sb_rc_ready → `kSpringBoardRc`/`kSbRcNotReady :2399`、sb_rc_ready →
+> `kSecuritydAttach :2773`，且 iOS 17 与 iOS 18(helper_failed) 两条路径返回同一 `reason` 指针；iOS 16/15/nullptr/空串
+> 不看 sb_rc_ready → `kLegacyInProcess :2138`；前置阻塞（exploit / v_Data / keychainRemoteSkip / poisoned /
+> succeeded / prepare / max attach）优先于版本分支且行号 2393/2755/2400/2401/2391/2392/2398 各自不变；
+> `PhaseName(kSpringBoardRc)=="springboard-rc"`、`BlockName(kSbRcNotReady)=="sb-rc-not-ready"`）。判定结果逐字段不变，对外协议输出不变。
+
 ### 1.4 数据传输
 
 ```

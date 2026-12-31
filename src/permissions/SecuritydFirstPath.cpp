@@ -19,6 +19,12 @@ static SecuritydCopyPlan make_plan(SecuritydPhase p, SecuritydBlock b,
     return r;
 }
 
+// SpringBoard RemoteCall 未就绪（iOS 18 helper-first 与 iOS 17 securityd-first 两条分支共用，:2399）
+static SecuritydCopyPlan SbRcNotReadyPlan() {
+    return make_plan(SecuritydPhase::kSpringBoardRc, SecuritydBlock::kSbRcNotReady,
+                     "securityd copy skipped: SpringBoard RemoteCall not ready", 2399);
+}
+
 SecuritydCopyPlan PlanForVersion(const SecuritydCopyState& st, const char* ios_version) {
     // ---- 1. 前置阻塞（顺序照样本：exploit → v_Data → skip flag → poison → 已成功 → prepare → max）----
     if (!st.exploit_ready) {
@@ -65,8 +71,7 @@ SecuritydCopyPlan PlanForVersion(const SecuritydCopyState& st, const char* ios_v
         }
         if (!st.sb_rc_ready) {
             // :2750 SpringBoard RC 在 iOS 18 上要等 IdnWeb helper 失败后才放行
-            return make_plan(SecuritydPhase::kSpringBoardRc, SecuritydBlock::kSbRcNotReady,
-                             "securityd copy skipped: SpringBoard RemoteCall not ready", 2399);
+            return SbRcNotReadyPlan();
         }
         // helper 失败 + SB RC 就绪 → MIG-first v1.14（:2774；MIG 失败后跳过 plain 重试 :2800）
         return make_plan(SecuritydPhase::kSecuritydAttach, SecuritydBlock::kNone,
@@ -76,8 +81,7 @@ SecuritydCopyPlan PlanForVersion(const SecuritydCopyState& st, const char* ios_v
     // iOS 17（securityd_first）
     if (beh.securityd_first) {
         if (!st.sb_rc_ready) {
-            return make_plan(SecuritydPhase::kSpringBoardRc, SecuritydBlock::kSbRcNotReady,
-                             "securityd copy skipped: SpringBoard RemoteCall not ready", 2399);
+            return SbRcNotReadyPlan();
         }
         return make_plan(SecuritydPhase::kSecuritydAttach, SecuritydBlock::kNone,
                          "securityd attach v1.4: inject+guard AST propagate+poll (%ds)", 2773);
