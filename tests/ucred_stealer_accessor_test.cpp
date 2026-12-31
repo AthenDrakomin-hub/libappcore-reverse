@@ -382,6 +382,52 @@ int main() {
         CHECK(w2.km.read_calls > 0);
     }
 
+    // ========================================================================
+    // 10. 第 35 轮：Steal 的 patch_label_ 开关（默认关）
+    // ========================================================================
+    {
+        const uint64_t U = FakeWorld::UCRED;
+        FakeWorld w;
+        KernelUcredStealer st;
+        CHECK(!st.PatchLabelOn());                       // 默认关
+        st.Steal(&w.km, &w.off);
+        CHECK(w.km.GetU32(U + 0x18) == 0);              // UID 仍被清零
+        CHECK(w.km.GetU64(U + 0x78) == 0x11110000ULL);  // label 未被动过
+        CHECK(w.km.GetU64(U + 0x80) == 0x22220000ULL);
+
+        // 开关开启：Steal 之后 label 两个 perpolicy 指针被清零
+        FakeWorld w2;
+        KernelUcredStealer st2;
+        st2.SetPatchLabel(true);
+        CHECK(st2.PatchLabelOn());
+        st2.Steal(&w2.km, &w2.off);
+        CHECK(w2.km.GetU32(U + 0x18) == 0);
+        CHECK(w2.km.GetU64(U + 0x78) == 0);
+        CHECK(w2.km.GetU64(U + 0x80) == 0);
+
+        // 回滚开关（旧直读路径）下也生效
+        FakeWorld w3;
+        KernelUcredStealer st3;
+        st3.SetUseAccessor(false);
+        st3.SetPatchLabel(true);
+        st3.Steal(&w3.km, &w3.off);
+        CHECK(w3.km.GetU32(U + 0x18) == 0);
+        CHECK(w3.km.GetU64(U + 0x78) == 0);
+        CHECK(w3.km.GetU64(U + 0x80) == 0);
+
+        // 开关可关回；19 偏移全 0 + 开开关 → Steal 早退、label 不被写
+        st2.SetPatchLabel(false);
+        CHECK(!st2.PatchLabelOn());
+        FakeWorld w4;
+        w4.off.zero = true;
+        KernelUcredStealer st4;
+        st4.SetPatchLabel(true);
+        w4.km.write_calls = 0;
+        st4.Steal(&w4.km, &w4.off);
+        CHECK(w4.km.write_calls == 0);
+        CHECK(w4.km.GetU64(U + 0x78) == 0x11110000ULL);
+    }
+
     printf("[ucred_stealer_accessor_test] checks=%d fails=%d\n", g_checks, g_fails);
     return g_fails == 0 ? 0 : 1;
 }

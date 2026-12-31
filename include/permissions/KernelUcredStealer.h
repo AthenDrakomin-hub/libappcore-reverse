@@ -53,6 +53,12 @@ public:
     void SetUseAccessor(bool on) { use_accessor_ = on; }
     bool UseAccessor() const { return use_accessor_; }
 
+    // ---- 第 35 轮：Steal 流程里的 label 清理开关（默认关）------------------
+    //   true  = Steal 在 PatchUID / PatchGroups 之后调 PatchLabel(…, 0, 0) 清 cr_label 两个 perpolicy 指针
+    //   false = 不碰 label（默认；label 由外部显式 BackupLabel / PatchLabel / RestoreLabel 处理）
+    void SetPatchLabel(bool on) { patch_label_ = on; }
+    bool PatchLabelOn() const { return patch_label_; }
+
 private:
     // 修改 UID/GID 为 0
     void PatchUID(kernel::IKernelMemory* km, uint64_t ucred, kernel::IOffsetProvider* off);
@@ -92,6 +98,9 @@ private:
 
     // 第 21 轮：偏移消费路径开关（默认走 KernelStructAccessor）
     bool use_accessor_;
+
+    // 第 35 轮：Steal 里是否顺手清 cr_label（默认 false）
+    bool patch_label_;
 };
 
 } // namespace permissions

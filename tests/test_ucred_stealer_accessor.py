@@ -192,6 +192,19 @@ def main():
     check("km->Write<uint64_t>(ucred + offsets->LabelAMFI(), orig_label_amfi_)" in rl,
           "RestoreLabel 缺旧路径 LabelAMFI 直写")
 
+    # ---- 4c. 第 35 轮：Steal 的 patch_label_ 开关（默认关） ----
+    check("void SetPatchLabel(bool on)" in bh, "KernelUcredStealer.h 缺 SetPatchLabel（第 35 轮）")
+    check("bool PatchLabelOn() const" in bh, "KernelUcredStealer.h 缺 PatchLabelOn（第 35 轮）")
+    check("bool patch_label_;" in bh, "KernelUcredStealer.h 缺 patch_label_ 成员（第 35 轮）")
+    check("第 35 轮" in bh, "KernelUcredStealer.h 缺第 35 轮注释")
+    check("patch_label_(false)" in m.group(1) if m else False,
+          "构造函数未初始化 patch_label_(false)")
+    sb35 = func_body(cpp, "Steal")
+    check(sb35.count("if (patch_label_)") == 2,
+          f"Steal 的 accessor 分支与旧路径应各有一处 if (patch_label_)，实际 {sb35.count('if (patch_label_)')}")
+    check(sb35.count("PatchLabel(km, ucred, offsets, 0, 0);") == 2,
+          f"Steal 应各有一处 PatchLabel(km, ucred, offsets, 0, 0)，实际 {sb35.count('PatchLabel(km, ucred, offsets, 0, 0);')}")
+
     # 第 26 轮的 label setter 现在有了消费方（此前只有 KernelStructAccessor 内部测试）
     check("SetLabelSandbox" in acc_h and "KernelStructAccessor::SetLabelSandbox(" in acc_cpp,
           "KernelStructAccessor 的 SetLabelSandbox 丢失")
@@ -220,6 +233,9 @@ def main():
         check("st.RestoreLabel(&w.km, U, &w.off)" in t, "C++ 单测缺 RestoreLabel 调用")
         check("uint64_t GetU64(uint64_t addr) const" in t, "C++ 单测的 MockKernelMemory 缺 GetU64")
         check("st3.LabelBacked()" in t or "st3.LabelBacked()" in t, "C++ 单测缺空指针用例")
+        check("第 35 轮：Steal 的 patch_label_ 开关" in t, "C++ 单测缺第 35 轮 label 开关段")
+        check("st2.SetPatchLabel(true)" in t, "C++ 单测缺 SetPatchLabel(true) 调用")
+        check("st.PatchLabelOn()" in t and "!st.PatchLabelOn()" in t, "C++ 单测缺 PatchLabelOn 默认关断言")
 
         exe = SCRATCH / "ucred_stealer_accessor_test"
         cmd = [
@@ -247,7 +263,7 @@ def main():
                 n_checks, n_fails = int(m2.group(1)), int(m2.group(2))
                 print(f"[ucred_stealer_accessor_test] checks={n_checks} fails={n_fails}")
                 check(n_fails == 0, f"C++ 单测失败 {n_fails} 项")
-                check(n_checks >= 75, f"C++ 断言数 {n_checks} < 75")
+                check(n_checks >= 89, f"C++ 断言数 {n_checks} < 89")
 
     print(f"[test_ucred_stealer_accessor] checks={checks} fails={len(fails)}")
     return 0 if not fails else 1
