@@ -153,6 +153,13 @@ static bool SysctlString(const char* name, char* buf, size_t cap) {
     return false;
 }
 
+// nullptr 结尾字符串数组计数（SupportedDevices / BuildsForVersion 共用）
+static int CountStrings(const char* const* arr) {
+    int n = 0;
+    while (arr[n]) n++;
+    return n;
+}
+
 } // namespace
 
 const char* RangeForFlavor(const char* flavor) {
@@ -164,11 +171,7 @@ const char* RangeForFlavor(const char* flavor) {
 }
 
 const char* const* SupportedDevices(int* count) {
-    if (count) {
-        int n = 0;
-        while (kSupportedDevices[n]) n++;
-        *count = n;
-    }
+    if (count) *count = CountStrings(kSupportedDevices);
     return kSupportedDevices;
 }
 
@@ -185,11 +188,7 @@ const char* const* BuildsForVersion(const char* version, int* count) {
     if (!version) return nullptr;
     for (int i = 0; kBuildTable[i].version; i++) {
         if (strcmp(kBuildTable[i].version, version) == 0) {
-            if (count) {
-                int n = 0;
-                while (kBuildTable[i].builds[n]) n++;
-                *count = n;
-            }
+            if (count) *count = CountStrings(kBuildTable[i].builds);
             return kBuildTable[i].builds;
         }
     }

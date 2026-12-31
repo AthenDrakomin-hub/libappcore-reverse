@@ -569,6 +569,25 @@
 > `"iPhone15,2"` 与失败 / `oldlenp` 初值 == `cap - 1`（64 → 63，6 → 5 且截断为 `"17.3."`）/
 > `cap<=1`、`name==nullptr`、`buf==nullptr` 一律不调 `sysctlbyname` 且返回 false / 连续两次独立）。sysctl 读取结果
 > 逐字节不变，对外协议输出不变。
+>
+> 第 70 轮（实现收口，不改协议输出）：`src/kernel/VersionSupport.cpp` 两处 nullptr 结尾数组计数收口。
+> 新增 `static int CountStrings(const char* const* arr)`（匿名 namespace 内、`SysctlString` 之后）：体内
+> `int n = 0; while (arr[n]) n++; return n;`。两处改写：`SupportedDevices(int* count)` 的
+> `if (count) { int n = 0; while (kSupportedDevices[n]) n++; *count = n; }` →
+> `if (count) *count = CountStrings(kSupportedDevices);`；`BuildsForVersion(version, count)` 命中分支的
+> `if (count) { int n = 0; while (kBuildTable[i].builds[n]) n++; *count = n; }` →
+> `if (count) *count = CountStrings(kBuildTable[i].builds);`（`*count = 0` 预置、`version` 判空、
+> `return kBuildTable[i].builds;` 原样保留）。`Catalog(int* count)` 的 `while (kCatalog[n].flavor) n++;` 结构不同
+> （`FlavorChoice` 结构体数组，字段 `flavor` 作结尾哨兵）未动。全文件 `CountStrings(` 计 3（1 定义 + 2 调用）、
+> `while (kSupportedDevices[n]) n++;` 计 0、`while (kBuildTable[i].builds[n]) n++;` 计 0、
+> `while (kCatalog[n].flavor) n++;` 计 1。新增 `tests/test_version_support_count.py`（31 断言：helper 形态 +
+> 两处调用点正向 + 反向（`while (` 清零）+ `Catalog` 未动 + 计数 + 位置序 `CountStrings` < `} // namespace` <
+> `SupportedDevices` < `BuildsForVersion` < `Catalog`；C++ 探针直接 `g++` 编译整个 `VersionSupport.cpp` +
+> 探针 main（Linux 可整文件编）：`SupportedDevices(&n)` → 45 且第 46 项 nullptr、前 45 项非空、首尾抽查
+> `iPhone12,1` / `iPad14,11`、`count==nullptr` 不崩；`BuildsForVersion` 10 个版本计数逐项对表（26.0.1 → 3 /
+> 17.3.1 → 4 / 16.3.1·16.5.1·16.6.1 → 3 / 15.4.1 → 3 / 15.1.1·15.7.3·15.7.6·15.8.6 → 1）且末项 nullptr、
+> 26.0.1 三个 build 内容抽查 / 未知版本与 `version==nullptr` → nullptr 且 `*count == 0` / `count==nullptr` 不崩 /
+> `BuildSupported` 6 条 / `Catalog(&n)` → 5 项与 priority 100..60）。计数与返回值逐字节不变，对外协议输出不变。
 
 ### 1.4 数据传输
 
