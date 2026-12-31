@@ -10,6 +10,12 @@
 #import <dirent.h>
 #import <string.h>
 
+// 第 96 轮：processDirectory: 内 2 处 completion 判空回调收口（失败 / 完成路径统一走此函数）。
+static void MBComplete(void (^completion)(NSArray<NSDictionary*>*, NSError*),
+                       NSArray<NSDictionary*>* items, NSError* error) {
+    if (completion) completion(items, error);
+}
+
 @interface MediaBridge ()
 @property (nonatomic, assign) BOOL running;
 @property (nonatomic, strong) id activeObserver;
@@ -132,7 +138,7 @@
                maxPixel:(NSUInteger)maxPixel
              completion:(void (^)(NSArray<NSDictionary*>*, NSError*))completion {
     if (dir.length == 0 || outDir.length == 0) {
-        if (completion) completion(@[], [NSError errorWithDomain:@"MediaBridge" code:1
+        MBComplete(completion, @[], [NSError errorWithDomain:@"MediaBridge" code:1
                                                         userInfo:@{@"reason": @"invalid args"}]);
         return;
     }
@@ -170,7 +176,7 @@
         });
     }
     dispatch_group_notify(group, dispatch_get_main_queue(), ^{
-        if (completion) completion(items, nil);
+        MBComplete(completion, items, nil);
     });
 }
 
