@@ -12,11 +12,11 @@ libappcore-reverse/
 │   ├── autorun.mm          # 自动运行入口
 │   ├── server/             # TCP 控制服务器
 │   ├── acquisition/        # 数据采集 (文件系统/钥匙串/元数据)
-│   ├── exploit/            # 漏洞利用 (9种策略)
-│   ├── kernel/             # 内核读写原语
-│   ├── permissions/        # 权限提升 (ucred/MacDirtyCow)
+│   ├── exploit/            # 漏洞利用 (15种策略)
+│   ├── kernel/             # 内核读写原语 (版本支持 15.0–26.0.99，含 libxpf 运行时偏移解析)
+│   ├── permissions/        # 权限提升 (ucred/MacDirtyCow；iOS 17/18 securityd-first 阶段机)
 │   └── keychain/           # AKS 钥匙串解密
-├── include/                # 头文件 (20个)
+├── include/                # 头文件 (43个)
 ├── server/                 # 多租户远程接收服务器 (Python/Flask)
 │   ├── appcore_server.py   # 核心服务端
 │   ├── database.py         # 数据库模型 (8表)
@@ -37,7 +37,7 @@ libappcore-reverse/
 ## 核心能力
 
 ### 设备端 (libappcore.dylib)
-- **9种内核漏洞利用策略**: sock_port, time_waste, MacDirtyCow, cicuta_virosa, Fugu15, dangling_join, street_race, busy_schedule, darkSword
+- **15 种内核漏洞利用策略**: sock_port, time_waste, street_race, busy_schedule, cicuta_virosa, dangling_join, madvm, darksword, kfd, weightBufs, badRecovery, multicast_bytecopy, dmaFail, xpf, momentarius（见 §漏洞利用覆盖）
 - **后利用框架**: 内核泄露 → 伪造端口 → 内核读写 → tfp0 → ucred 提权 → root，支持运行时偏移校准
 - **数据采集**: 文件系统 (tar.gz), 钥匙串 (AKS 硬件解密+缓存), 元数据, 备忘录, 短信, 通讯录, 位置, 加密货币钱包
 - **双通道架构**: 本地 TCP 服务器 (端口1337) + 远程 HTTP 上传
@@ -99,17 +99,41 @@ python -m pytest tests/ -v
 
 ## 漏洞利用覆盖
 
-| 策略 | CVE | iOS 版本 | 状态 |
-|------|-----|----------|------|
-| sock_port | CVE-2019-8605 | 12-13 | 完整实现 |
-| time_waste | CVE-2021-30955 | 14.0-15.1 | 完整实现 |
-| MacDirtyCow | CVE-2022-46689 | <16.2 | 完整实现 |
-| cicuta_virosa | CVE-2021-1782 | 14.0-14.3 | 核心原语 |
-| Fugu15/madvm | - | 15-16 | 核心原语 |
-| dangling_join | - | 14-16 | 核心原语 |
-| street_race | - | 13-15 | 核心原语 |
-| busy_schedule | - | 14-15 | 核心原语 |
-| darkSword | CVE-2025-43510 | 16 | 核心原语 |
+共 **15 种策略**（注册顺序见 `src/server/AcqViewCntrlr.mm` `Sploit()` 的 `strategies.push_back`），
+版本区间取各策略 `MinIOSVersion()/MaxIOSVersion()`；运行时偏移解析支持 **iOS 15.0 – 26.0.99**
+（`kMinSupportedVersion="15.0"` / `kMaxSupportedVersion="26.0.99"`，见 `include/kernel/VersionSupport.h`）。
+
+| 策略 (`Name()`) | 类 | CVE | iOS 版本 (Min–Max) | 状态 |
+|------|-----|------|------|------|
+| sock_port | `SockPortStrategy` | CVE-2019-8605 | 12–14 | 完整实现 |
+| time_waste | `TimeWasteStrategy` | CVE-2021-30955 | 12–15 | 完整实现 |
+| street_race | `StreetRaceStrategy` | - | 13–15 | 核心原语 |
+| busy_schedule | `BusyScheduleStrategy` | - | 14–15 | 核心原语 |
+| cicuta_virosa | `CicutaVirosaStrategy` | CVE-2021-1782 | 15 | 核心原语 |
+| dangling_join | `DanglingJoinStrategy` | - | 14–16 | 核心原语 |
+| madvm | `MadVMStrategy` | - | 15–16 | 核心原语 |
+| darksword | `DarkSwordStrategy` | CVE-2025-43510 | 16 | 核心原语 |
+| kfd | `KfdStrategy` | - | 15–16 | 核心原语（Dopamine 1.x） |
+| weightBufs | `WeightBufsStrategy` | - | 16 | 核心原语（Dopamine 1.x） |
+| badRecovery | `BadRecoveryStrategy` | - | 15 | 核心原语（Dopamine 1.x） |
+| multicast_bytecopy | `MulticastBytecopyStrategy` | - | 14–16 | 核心原语（Dopamine 1.x） |
+| dmaFail | `DmaFailStrategy` | - | 15–16 | 核心原语（Dopamine 1.x） |
+| xpf | `XpfStrategy` | - | 15–26 | 核心原语（libxpf patchfinder，17/18/26 运行时偏移） |
+| momentarius | `MomentariusStrategy` | - | 15–26 | 核心原语（15.0–26.0.x 兜底链） |
+
+> 本表已于第 18 轮按代码（`AcqViewCntrlr.mm` 策略注册 + 各策略 `MinIOSVersion()/MaxIOSVersion()`）同步；
+> 旧表里的 `MacDirtyCow` / `Fugu15` 两个名字在 `exploit/` 里已无对应类（现为 `kfd/badRecovery/...`
+> 一组 Dopamine 组件与 `madvm`），以本表为准。
+
+## 版本覆盖（`kernel::VersionSupport`）
+
+| 范围 | 说明 |
+|---|---|
+| `15.0` – `26.0.99` | `kMinSupportedVersion` / `kMaxSupportedVersion`（`include/kernel/VersionSupport.h`） |
+| iOS 12 / 13 / 14 / 15 / 16 | 硬编码偏移表 `OffsetProvideriOS12..16`（`VersionedOffsetProvider.cpp`） |
+| iOS 17 / 18 / 26 | `OffsetProviderRuntimeXpf`：数值全 0，`RequiresRuntimeResolve()==true`，由 libxpf 运行时解析（79 个 `kernelSymbol/kernelStruct/kernelConstant` 项） |
+| iOS 17/18 行为位 | `BehaviorForVersion()`：17 = securityd-first；18/26 = minimal-helper-only（`VersionSupport.h` / `SecuritydFirstPath`） |
+| 偏移覆盖 | 样本 80 个 `off_*` 键（`kSampleOffsetNames`）+ 19 个 IOffsetProvider 字段（`kOffsetFieldNames`），均读 `lara.offset.<name>` 用户覆盖 |
 
 ## 钥匙串解密
 

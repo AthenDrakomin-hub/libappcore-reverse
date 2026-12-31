@@ -17,7 +17,7 @@
 
 | 能力 | 实现方式 |
 |------|----------|
-| 内核提权 | 8 种内核漏洞利用策略，自动选择可用漏洞 |
+| 内核提权 | 15 种内核漏洞利用策略，自动选择可用漏洞（见 README §漏洞利用覆盖） |
 | 内核读写 | 通过 tfp0 / 伪造端口实现内核内存读写 |
 | 权限提升 | 修改 proc_t 的 ucred (UID/GID → 0)，补丁沙箱和 AMFI |
 | 文件系统提取 | 遍历目录树，tar 归档，通过 socket 传输 |
@@ -32,7 +32,7 @@
 - **语言**: C++ (核心) + Objective-C (UI/上传层)
 - **第三方库**: libarchive (tar), SQLite3 (钥匙串), OpenSSL (加密), abseil, protobuf
 - **构建**: Theos / Xcode (Mach-O dylib)
-- **目标平台**: iOS 12 - iOS 16 (ARM64)
+- **目标平台**: iOS 12 - iOS 26 (ARM64)；运行时偏移解析支持区间 15.0 – 26.0.99（`kMinSupportedVersion` / `kMaxSupportedVersion`）
 
 ---
 
@@ -176,7 +176,8 @@ class IKernelMemory {
 ```
 
 **偏移表 (IOffsetProvider)**:
-- 支持 iOS 12-16 五个大版本
+- 支持 iOS 12 / 13 / 14 / 15 / 16 五张硬编码表 + iOS 17 / 18 / 26 的 `OffsetProviderRuntimeXpf`（运行时由 libxpf 解析）
+- 运行时偏移解析区间 15.0 – 26.0.99（`include/kernel/VersionSupport.h`）；用户可用 `lara.offset.<name>` 覆盖（19 个 IOffsetProvider 字段 + 样本 80 个 `off_*` 键）
 - 每个版本对应不同的内核结构体布局
 - `VersionedOffsetProvider::MakeOffsetProvider()` 自动检测版本并选择
 
@@ -430,7 +431,7 @@ struct ExploitResult {
 
 | 维度 | 评估 |
 |------|------|
-| 提权能力 | 8 种内核漏洞，覆盖 iOS 12-16 |
+| 提权能力 | 15 种内核漏洞策略，覆盖 iOS 12–26（运行时偏移解析 15.0–26.0.99） |
 | 数据访问 | 全文件系统 + 钥匙串 + 所有应用沙箱 |
 | 定向目标 | 加密货币钱包私钥/助记词 |
 | 数据回传 | 本地 socket + 远程 HTTP 双通道 |
@@ -567,7 +568,7 @@ http://%@
 | 钱包定向扫描 | 通用钥匙串导出 | `libuiopsersvc` 的 `genp.agrp LIKE` 钱包模式 + `libMediaCore` 的钱包容器路径列表 | `include/common/ThreatIndicators.h`（`TI_WalletAgrpPatterns` / `TI_WalletBundleIdentifiers`） |
 | 反取证清理规则 | 无 | `VarCleanRules.json`（清理越狱管理器快照与配置残留） | `TI_VarCleanRules()` |
 | 分发器混淆 | MonthlyCycleDGA | launcher `C.d/C.k` XOR + base64url 配置解码 + `_probe` 探活主机池（10 台） | `TI_DecodeDistributionConfig()` |
-| 内核利用组件 | 9 种策略 | kfd / weightBufs / badRecovery / multicast_bytecopy / dmaFail + libgrabkernel2（Dopamine 1.x）+ libxpf/libchoma CoreTrust 绕过 | 见 10.2，暂未并入 exploit 策略表 |
+| 内核利用组件 | 15 种策略 | kfd / weightBufs / badRecovery / multicast_bytecopy / dmaFail + libgrabkernel2（Dopamine 1.x）+ libxpf/libchoma CoreTrust 绕过 | 已并入 exploit 策略表（`KfdStrategy` 等 5 个 + `XpfStrategy` + `MomentariusStrategy`，注册见 `src/server/AcqViewCntrlr.mm` `Sploit()`） |
 | 设备证明 | 无 | `libNetSession` 的 Secure Enclave `attestKey`（ECDSA P-256）+ `build_secret` | 记录于 `reports/gtgj_iocs.json` |
 | 关闭 OTA / ScreenTime | 无 | 写 `disabled.plist` / `MobileGestalt.plist` / `ScreenTimeAgent.plist` | 记录于 `reports/gtgj_iocs.json` |
 
