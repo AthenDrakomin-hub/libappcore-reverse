@@ -65,6 +65,26 @@ FUNCS = ["FindCurrentProc", "Steal", "BackupUcred", "RestoreUcred", "PatchUID", 
          "BackupLabel", "PatchLabel", "RestoreLabel"]
 
 
+def free_func_body(src, name):
+    """截取自由函数（可带 inline / bool / int 返回）的函数体（按大括号配平）。"""
+    m = re.search(r"^(?:inline\s+)?(?:bool|int|void|uint64_t|const\s+\w+\*?)\s+" +
+                  re.escape(name) + r"\s*\(", src, re.M)
+    if not m:
+        return ""
+    i = src.find("{", m.end())
+    if i < 0:
+        return ""
+    depth = 0
+    for j in range(i, len(src)):
+        if src[j] == "{":
+            depth += 1
+        elif src[j] == "}":
+            depth -= 1
+            if depth == 0:
+                return src[i:j + 1]
+    return ""
+
+
 def main():
     h = read("include/permissions/KernelUcredStealer.h")
     cpp = read("src/permissions/KernelUcredStealer.cpp")
@@ -119,24 +139,57 @@ def main():
     check("acc.ProcROUcred(proc_ro, &ucred)" in sb, "Steal 的 accessor 分支未用 acc.ProcROUcred")
     pg = func_body(cpp, "PatchGroups")
     check("acc.SetUcredGroups(ucred, groups, 16)" in pg, "PatchGroups 未走 SetUcredGroups(ucred, groups, 16)")
+    # 第 43 轮：ucred 4 个 id 字段（UID/RUID/SVUID/GID）的 getter/setter 收口到
+    #           kUcredIdFields 字段表 + BackupUcredIdFields / WriteUcredIdFields 共享骨架
     bu = func_body(cpp, "BackupUcred")
-    for g in ("acc.UcredUID", "acc.UcredRUID", "acc.UcredSVUID", "acc.UcredGID"):
-        check(g in bu, f"BackupUcred 的 accessor 分支缺 {g}")
+    check("BackupUcredIdFields(acc, ucred, ids)" in bu,
+          "BackupUcred 未走 BackupUcredIdFields 共享骨架（第 43 轮）")
+    for slot, var in ((0, "orig_uid_"), (1, "orig_ruid_"), (2, "orig_svuid_"), (3, "orig_gid_")):
+        check(f"{var} = ids[{slot}];" in bu,
+              f"BackupUcred 未把 ids[{slot}] 写回 {var}（第 43 轮）")
     pu = func_body(cpp, "PatchUID")
-    check("acc.SetUcredUID(ucred, 0)" in pu, "PatchUID 未走 SetUcredUID(ucred, 0)")
-    # 第 23 轮：RUID / SVUID 改走 KernelStructAccessor::SetUcredRUID / SetUcredSVUID
-    check("acc.SetUcredRUID(ucred, 0)" in pu, "PatchUID 未走 SetUcredRUID(ucred, 0)")
-    check("acc.SetUcredSVUID(ucred, 0)" in pu, "PatchUID 未走 SetUcredSVUID(ucred, 0)")
-    check("acc.SetUcredGID(ucred, 0)" in pu, "PatchUID 未走 SetUcredGID(ucred, 0)")
+    check("WriteUcredIdFields(acc, ucred, zeros)" in pu,
+          "PatchUID 未走 WriteUcredIdFields 共享骨架（第 43 轮）")
+    check("const uint32_t zeros[4] = {0, 0, 0, 0};" in pu,
+          "PatchUID 的 zeros 未初始化为 4 个 0（第 43 轮）")
     check("acc.WriteU32(ucred, offsets->UcredRUID(), 0)" not in pu,
           "PatchUID 仍残留 offsets->UcredRUID() 外取偏移写法")
     check("acc.WriteU32(ucred, offsets->UcredSVUID(), 0)" not in pu,
           "PatchUID 仍残留 offsets->UcredSVUID() 外取偏移写法")
     ru = func_body(cpp, "RestoreUcred")
-    check("acc.SetUcredUID(ucred, orig_uid_)" in ru, "RestoreUcred 未走 SetUcredUID")
-    check("acc.SetUcredRUID(ucred, orig_ruid_)" in ru, "RestoreUcred 未走 SetUcredRUID")
-    check("acc.SetUcredSVUID(ucred, orig_svuid_)" in ru, "RestoreUcred 未走 SetUcredSVUID")
-    check("acc.SetUcredGID(ucred, orig_gid_)" in ru, "RestoreUcred 未走 SetUcredGID")
+    check("WriteUcredIdFields(acc, ucred, ids)" in ru,
+          "RestoreUcred 未走 WriteUcredIdFields 共享骨架（第 43 轮）")
+    check("const uint32_t ids[4] = {orig_uid_, orig_ruid_, orig_svuid_, orig_gid_};" in ru,
+          "RestoreUcred 的 ids 未取 4 个备份值（第 43 轮）")
+    # 第 43 轮：kUcredIdFields 字段表（4 项 getter + 4 项 setter）+ 两个共享骨架
+    check("struct UcredIdField {" in cpp, "KernelUcredStealer.cpp 缺 UcredIdField 结构体（第 43 轮）")
+    check("const UcredIdField kUcredIdFields[4] = {" in cpp,
+          "KernelUcredStealer.cpp 缺 kUcredIdFields[4] 字段表（第 43 轮）")
+    for g in ("UcredUID", "UcredRUID", "UcredSVUID", "UcredGID"):
+        check(f"&kernel::KernelStructAccessor::{g}," in cpp,
+              f"kUcredIdFields 缺 getter {g}（第 43 轮）")
+    for s in ("SetUcredUID", "SetUcredSVUID", "SetUcredRUID", "SetUcredGID"):
+        check(f"&kernel::KernelStructAccessor::{s}" in cpp,
+              f"kUcredIdFields 缺 setter {s}（第 43 轮）")
+    bk = free_func_body(cpp, "BackupUcredIdFields")
+    check(bk != "", "找不到 BackupUcredIdFields 共享骨架（第 43 轮）")
+    if bk:
+        check("ucred == 0" in bk, "BackupUcredIdFields 缺 ucred == 0 守卫（第 43 轮）")
+        check("for (int i = 0; i < 4; i++)" in bk,
+              "BackupUcredIdFields 未按 4 项循环（第 43 轮）")
+        check("kUcredIdFields[i].get" in bk,
+              "BackupUcredIdFields 未走 kUcredIdFields[i].get（第 43 轮）")
+        check("io[i] = v;" in bk, "BackupUcredIdFields 读成功才覆写 io[i]（第 43 轮）")
+        check("return n;" in bk, "BackupUcredIdFields 未返回成功个数（第 43 轮）")
+    wr = free_func_body(cpp, "WriteUcredIdFields")
+    check(wr != "", "找不到 WriteUcredIdFields 共享骨架（第 43 轮）")
+    if wr:
+        check("ucred == 0" in wr, "WriteUcredIdFields 缺 ucred == 0 守卫（第 43 轮）")
+        check("for (int i = 0; i < 4; i++)" in wr,
+              "WriteUcredIdFields 未按 4 项循环（第 43 轮）")
+        check("kUcredIdFields[i].set" in wr,
+              "WriteUcredIdFields 未走 kUcredIdFields[i].set（第 43 轮）")
+        check("&& ok" in wr, "WriteUcredIdFields 未把 4 个 setter 的结果累积进 ok（第 43 轮）")
 
     # ---- 4b. 第 33 轮：KernelUcredStealer 消费 label setter ----
     bh = read("include/permissions/KernelUcredStealer.h")

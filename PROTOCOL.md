@@ -140,6 +140,15 @@
 > `def _lookup(table, profile=None): return table[resolve_offset_profile(profile)]`，各函数改为
 > `return _lookup(XXX_TABLE, profile)`。`profile` 归一规则（`iOS` 前缀剥离 / 取主版本 / 未命中回落
 > 默认 `"15"`）与各表取值、metadata/status/version 输出逐项不变。
+>
+> 第 43 轮（实现收口，不改协议输出）：`permissions::KernelUcredStealer` 的
+> `BackupUcred` / `RestoreUcred` / `PatchUID` 三处 accessor 分支原先各写 4 行同名 getter/setter
+> 调用（`acc.UcredUID/UcredRUID/UcredSVUID/UcredGID` 与 `acc.SetUcredUID/SetUcredRUID/SetUcredSVUID/SetUcredGID`）；
+> 本轮抽成匿名命名空间字段表 `const UcredIdField kUcredIdFields[4]`（成员函数指针 get/set 各 4 项）+
+> 两个共享骨架 `int BackupUcredIdFields(const kernel::KernelStructAccessor& acc, uint64_t ucred, uint32_t io[4])`
+> （`ucred == 0` → 0；读成功才覆盖对应槽，返回成功个数）与
+> `bool WriteUcredIdFields(const kernel::KernelStructAccessor& acc, uint64_t ucred, const uint32_t in[4])`
+> （`ucred == 0` → false；4 个 setter 全都尝试，全部成功才 true）。语义与返回值逐项不变。
 
 ### 1.4 数据传输
 
