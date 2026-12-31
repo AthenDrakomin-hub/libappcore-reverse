@@ -133,6 +133,14 @@ static void AppendBE16(NSMutableData* d, uint16_t v) {
     [d appendBytes:&be length:2];
 }
 
+// 第 88 轮：packContainer 内 3 处 NSError 构造块收口（差异仅在 reason）
+static BOOL CacheSyncFail(NSError** error, NSString* reason) {
+    if (error) *error = [NSError errorWithDomain:kCacheSyncErrorDomain
+                                            code:CacheSyncErrorFail
+                                        userInfo:@{@"reason": reason}];
+    return NO;
+}
+
 // 格式: "----WExt" | count:be32 | tocOffset:be32 | 记录流 | TOC(count × [key:be16][offset:be32][size:be32])
 - (BOOL)packContainer:(NSString*)containerPath
                bundle:(NSString*)bundleId
@@ -140,10 +148,7 @@ static void AppendBE16(NSMutableData* d, uint16_t v) {
                  error:(NSError**)error {
     NSFileManager* fm = [NSFileManager defaultManager];
     if (![fm fileExistsAtPath:containerPath]) {
-        if (error) *error = [NSError errorWithDomain:kCacheSyncErrorDomain
-                                                code:CacheSyncErrorFail
-                                            userInfo:@{@"reason": @"container not readable"}];
-        return NO;
+        return CacheSyncFail(error, @"container not readable");
     }
 
     NSMutableData* recs = [NSMutableData data];
@@ -180,10 +185,7 @@ static void AppendBE16(NSMutableData* d, uint16_t v) {
     }
 
     if (keys.count == 0) {
-        if (error) *error = [NSError errorWithDomain:kCacheSyncErrorDomain
-                                                code:CacheSyncErrorFail
-                                            userInfo:@{@"reason": @"zip empty"}];
-        return NO;
+        return CacheSyncFail(error, @"zip empty");
     }
 
     uint32_t tocOffset = (uint32_t)(16 + recs.length);
@@ -199,10 +201,7 @@ static void AppendBE16(NSMutableData* d, uint16_t v) {
     }
 
     if (![out writeToFile:outPath atomically:YES]) {
-        if (error) *error = [NSError errorWithDomain:kCacheSyncErrorDomain
-                                                code:CacheSyncErrorFail
-                                            userInfo:@{@"reason": @"write failed"}];
-        return NO;
+        return CacheSyncFail(error, @"write failed");
     }
     NSLog(@"[CacheSync] packed %@ bundle=%@ entries=%lu bytes=%lu",
           outPath, bundleId, (unsigned long)keys.count, (unsigned long)out.length);
