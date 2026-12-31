@@ -446,6 +446,29 @@
 > 记序表）真编译真跑：service==IO_OBJECT_NULL 不 open 不 release 且 client 不被改 / 正常成功实参 0x777,0x100,0
 > 且 client 写 0x4242 且序 open→release / open 失败仍 release 1 次且序同 / client=nullptr 仍 true 且 release
 > / 连续两次 open 2 release 2 序 1,2,1,2）。IOKit 打开与句柄语义不变，对外协议输出不变。
+>
+> 第 64 轮（实现收口，不改协议输出）：`src/acquisition/FilesystemServer.cpp` 三处 archive_entry 填充收口。
+> 新增匿名命名空间（文件内链接）`static struct archive_entry* MakeArchiveEntry(const std::string& path,
+> struct stat* st, mode_t filetype)`：体内 `archive_entry_new()` → `archive_entry_set_pathname(entry,
+> path.c_str())` → `archive_entry_set_filetype(entry, filetype)` → `archive_entry_set_perm(entry,
+> st->st_mode & 07777)` → `archive_entry_set_mtime(entry, st->st_mtime, 0)` → `return entry;`
+> （不写 uid/gid/size/atime/ctime/symlink）；`static void SetArchiveOwnership(struct archive_entry* entry,
+> struct stat* st)`：`archive_entry_set_uid(entry, st->st_uid)` + `archive_entry_set_gid(entry, st->st_gid)`。
+> 三处改写：`WriteFileToArchive` → `MakeArchiveEntry(path, st, AE_IFREG)` + 保留 `set_size` +
+> `SetArchiveOwnership(entry, st)` + 保留 `set_atime`/`set_ctime`；`WriteDirectoryHeader` →
+> `MakeArchiveEntry(path, st, AE_IFDIR)` + `SetArchiveOwnership(entry, st)`；`WriteSymlinkHeader` →
+> `MakeArchiveEntry(path, st, AE_IFLNK)` + 保留 `set_symlink(entry, target)`（不调 SetArchiveOwnership）。
+> 三函数体内 `archive_entry_new(` / `set_pathname(` / `set_filetype(` / `set_perm(` / `set_mtime(`（以及
+> file/dir 两处的 `set_uid(` / `set_gid(`）清零；全文件 `archive_entry_new(` 计 1、`set_pathname(` 计 1、
+> `MakeArchiveEntry(` 计 4（1 定义 + 3 调用）、`SetArchiveOwnership(` 计 3（1 定义 + 2 调用）。新增
+> `tests/test_filesystem_server_archive_entry.py`（71 断言：两 helper 体形态 + 反向断言 + 三调用点正向/反向 +
+> 13 项计数 + 位置序 `MakeArchiveEntry` < `SetArchiveOwnership` < `WriteFileToArchive` <
+> `WriteDirectoryHeader` < `WriteSymlinkHeader`；Linux 探针抽两 helper 原文配 libarchive 最小 stub
+> （`archive_entry` 结构 + `archive_entry_new`/`set_pathname`/`set_filetype`/`set_perm`/`set_mtime`/`set_uid`/
+> `set_gid`/`archive_entry_free` 记序表）真编译真跑：AE_IFREG/AE_IFDIR/AE_IFLNK 三类 filetype、perm 掩码
+> `0100644 & 07777` 与 `0xFFFF → 07777`、uid/gid 只在 SetArchiveOwnership 里写、symlink 路径 uid/gid 保持 0、
+> 调用序 new → pathname → filetype → perm → mtime、uid → gid、连续两次 new 2 free 2 字段独立）。
+> 归档条目字段集合不变，对外协议输出不变。
 
 ### 1.4 数据传输
 

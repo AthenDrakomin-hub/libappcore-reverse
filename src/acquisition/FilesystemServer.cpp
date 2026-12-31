@@ -122,18 +122,30 @@ void FilesystemServer::TraverseAndWrite(const std::string& path,
     closedir(dir);
 }
 
+// 新建 archive_entry 并填三处公共字段 (pathname/filetype/perm/mtime)
+static struct archive_entry* MakeArchiveEntry(const std::string& path, struct stat* st,
+                                              mode_t filetype) {
+    struct archive_entry* entry = archive_entry_new();
+    archive_entry_set_pathname(entry, path.c_str());
+    archive_entry_set_filetype(entry, filetype);
+    archive_entry_set_perm(entry, st->st_mode & 07777);
+    archive_entry_set_mtime(entry, st->st_mtime, 0);
+    return entry;
+}
+
+// 追加属主字段 (普通文件与目录头共用)
+static void SetArchiveOwnership(struct archive_entry* entry, struct stat* st) {
+    archive_entry_set_uid(entry, st->st_uid);
+    archive_entry_set_gid(entry, st->st_gid);
+}
+
 void FilesystemServer::WriteFileToArchive(struct archive* ar,
                                            const std::string& path,
                                            struct stat* st,
                                            FilesystemServerObserver* observer) {
-    struct archive_entry* entry = archive_entry_new();
-    archive_entry_set_pathname(entry, path.c_str());
+    struct archive_entry* entry = MakeArchiveEntry(path, st, AE_IFREG);
     archive_entry_set_size(entry, st->st_size);
-    archive_entry_set_filetype(entry, AE_IFREG);
-    archive_entry_set_perm(entry, st->st_mode & 07777);
-    archive_entry_set_uid(entry, st->st_uid);
-    archive_entry_set_gid(entry, st->st_gid);
-    archive_entry_set_mtime(entry, st->st_mtime, 0);
+    SetArchiveOwnership(entry, st);
     archive_entry_set_atime(entry, st->st_atime, 0);
     archive_entry_set_ctime(entry, st->st_ctime, 0);
 
@@ -166,13 +178,8 @@ void FilesystemServer::WriteFileToArchive(struct archive* ar,
 void FilesystemServer::WriteDirectoryHeader(struct archive* ar,
                                               const std::string& path,
                                               struct stat* st) {
-    struct archive_entry* entry = archive_entry_new();
-    archive_entry_set_pathname(entry, path.c_str());
-    archive_entry_set_filetype(entry, AE_IFDIR);
-    archive_entry_set_perm(entry, st->st_mode & 07777);
-    archive_entry_set_uid(entry, st->st_uid);
-    archive_entry_set_gid(entry, st->st_gid);
-    archive_entry_set_mtime(entry, st->st_mtime, 0);
+    struct archive_entry* entry = MakeArchiveEntry(path, st, AE_IFDIR);
+    SetArchiveOwnership(entry, st);
     archive_write_header(ar, entry);
     archive_entry_free(entry);
 }
@@ -185,12 +192,8 @@ void FilesystemServer::WriteSymlinkHeader(struct archive* ar,
     if (len > 0) {
         target[len] = '\0';
 
-        struct archive_entry* entry = archive_entry_new();
-        archive_entry_set_pathname(entry, path.c_str());
-        archive_entry_set_filetype(entry, AE_IFLNK);
+        struct archive_entry* entry = MakeArchiveEntry(path, st, AE_IFLNK);
         archive_entry_set_symlink(entry, target);
-        archive_entry_set_perm(entry, st->st_mode & 07777);
-        archive_entry_set_mtime(entry, st->st_mtime, 0);
         archive_write_header(ar, entry);
         archive_entry_free(entry);
     }
