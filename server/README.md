@@ -145,3 +145,29 @@ GET /api/files/<file_id>/download
 | MAX_CONTENT_LENGTH | 524288000 | 最大上传大小 (500MB) |
 | JWT_SECRET | (内置) | JWT 签名密钥（生产环境必须修改） |
 | JWT_EXPIRE | 86400 | Token 过期时间（秒） |
+
+---
+
+## mirage：管理面 146 端点重建服务（第 10 轮）
+
+`server/mirage/` 按被测站管理后台（Next.js 61 个页面 chunk）抽出的 **146 个端点 / 22 个模块**，
+重建了一套可运行的 Flask 服务（对标对面 NestJS 的响应形态）。
+
+```bash
+cd server
+python3 -m mirage.main --init-db     # 建库 33 张表 + seed
+python3 -m mirage.main --check       # 端点覆盖 146/146
+python3 -m mirage.main -p 8081       # 启动
+```
+
+| 文件 | 职责 |
+|---|---|
+| `spec.py` | 146 端点规格（module/method/path/role/query/fields） |
+| `db.py` | 33 张 SQLite 表 + 通用 CRUD（列名 camelCase 对齐前端字段） |
+| `common.py` | 响应体 / 错误码 / JWT / x-request-id / etag / CORS 中间件 |
+| `special.py` | 146 端点 handler（业务语义重建） |
+| `registry.py` | 按 spec 批量注册路由 + 覆盖检查 |
+| `app.py` | `create_app()`：146 路由 + 公开分发面（`/api/distribution/*`、`/api/media/*`、`/_probe`）+ `/api/_meta/*` |
+| `seed.py` | admin/admin123、agent01/agent123、customer01/customer123、`gtgj` 应用、4 个分发域 |
+
+对拍：`python3 tests/test_admin_api_parity.py` → 状态码分布 `{200:92, 201:19, 400:6, 404:29}`，通过 146/146。
