@@ -285,6 +285,22 @@
 > 与 `sizeof(*out_result)` 对指针解引用取型结果相同），对外协议输出不变。新增
 > `tests/test_exploit_result_init.py`（53 断言：头文件形态 + 10 处入口逐一定位 + 反向断言 +
 > Linux 探针真编译真跑 BeginExploit 两条语义）。
+>
+> 第 56 轮（实现收口，不改协议输出）：`src/exploit/PostExploit.cpp` 的
+> `PostExploit::LoadOffsetsForVersion(int ios_major)` 原为三段 `switch (ios_major)`（`case 14:` /
+> `case 15:` / `case 16: default:`，每段 8 个 `offsets_` 字段硬编码赋值）。本轮在 `namespace exploit`
+> 内新增匿名命名空间：`struct PostExploitOffsetRow { int ios_major; uint64_t task_itk_space;
+> task_proc; proc_ucred; proc_pid; ucred_svuid; ucred_svgid; allproc_offset; kernel_task_offset; }`
+> （字段序 == `KernelOffsets` 8 字段序）、`const PostExploitOffsetRow kPostExploitOffsets[]`
+> （3 行：iOS 14 = 0x300/0x408/0x1d0/0x68/0x18/0x20/0x4b13e0/0x4b14e0；iOS 15 =
+> 0x308/0x410/0x1e8/0x68/0x18/0x20/0x5282a0/0x5283a0；iOS 16 = 0x310/0x418/0x1f0/0x68/0x18/0x20/
+> 0x5a01a0/0x5a02a0，数值逐项照原）+ 表长 `static_assert(== 3)` + `PostExploitOffsetRowFor(int)`
+> 线性查表、未命中返回 `kPostExploitOffsets[2]`（与原 `default:` 语义等价：非 14/15 一律按 16 的
+> 偏移）。`LoadOffsetsForVersion` 体内改为查行后 8 个 `offsets_.<f> = row.<f>;`，`hw.machine` 读取与
+> 三条提示 printf 保留。新增 `tests/test_post_exploit_offsets.py`（45 断言：字段序对拍 KernelOffsets +
+> 三行数值 oracle 逐项 + static_assert + 查表函数形态 + 函数体 8 项赋值 + 反向断言 `switch (ios_major)`/
+> `case 14/15/16`/十六进制字面量已清 + Linux 探针抽原文真编译真跑 14/15/16 命中与 13/0/17/18/26/-1/100
+> 回落 16 行）。对外协议输出不变。
 
 ### 1.4 数据传输
 
