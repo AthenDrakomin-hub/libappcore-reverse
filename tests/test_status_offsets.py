@@ -263,8 +263,8 @@ def main():
     check("def resolve_os_profile(profile=None):" in sim, "缺 resolve_os_profile")
     check("def resolve_os_version(profile=None):" in sim, "缺 resolve_os_version")
     check("def resolve_os_build(profile=None):" in sim, "缺 resolve_os_build")
-    check("return OS_VERSION_TABLE[resolve_offset_profile(profile)]" in sim,
-          "resolve_os_profile 未走 resolve_offset_profile 归一")
+    check("return _lookup(OS_VERSION_TABLE, profile)" in sim,
+          "resolve_os_profile 未走 _lookup 归一（第 42 轮）")
     check("def collect_metadata(root, profile=None):" in sim,
           "collect_metadata 缺 profile 形参（第 32 轮）")
     check("def collect_metadata(root):" not in sim,
@@ -297,8 +297,8 @@ def main():
     check("def resolve_device_profile(profile=None):" in sim, "缺 resolve_device_profile")
     check("def resolve_product(profile=None):" in sim, "缺 resolve_product")
     check("def resolve_hardware(profile=None):" in sim, "缺 resolve_hardware")
-    check("return DEVICE_PROFILE_TABLE[resolve_offset_profile(profile)]" in sim,
-          "resolve_device_profile 未走 resolve_offset_profile 归一")
+    check("return _lookup(DEVICE_PROFILE_TABLE, profile)" in sim,
+          "resolve_device_profile 未走 _lookup 归一（第 42 轮）")
     check("product, hardware = resolve_device_profile(profile)" in sim,
           "collect_metadata 未走 resolve_device_profile")
     check('"product": "iPhone13,4",' not in sim,
@@ -362,8 +362,8 @@ def main():
     check("def resolve_udid_serial(profile=None):" in sim, "缺 resolve_udid_serial")
     check("def resolve_udid(profile=None):" in sim, "缺 resolve_udid")
     check("def resolve_serial(profile=None):" in sim, "缺 resolve_serial")
-    check("return UDID_SERIAL_TABLE[resolve_offset_profile(profile)]" in sim,
-          "resolve_udid_serial 未走 resolve_offset_profile 归一")
+    check("return _lookup(UDID_SERIAL_TABLE, profile)" in sim,
+          "resolve_udid_serial 未走 _lookup 归一（第 42 轮）")
     check("udid, serial = resolve_udid_serial(profile)" in sim,
           "collect_metadata 未走 resolve_udid_serial")
     check('"udid": "00008101-001A2B3C4D5E6F70",' not in sim,
@@ -389,8 +389,8 @@ def main():
     check('"17": "iPhone 14 Pro",' in sim, "DEVICE_NAME_TABLE 缺 17 档（iPhone 14 Pro）")
     check('"26": "iPhone 15 Pro",' in sim, "DEVICE_NAME_TABLE 缺 26 档（iPhone 15 Pro）")
     check("def resolve_device_name(profile=None):" in sim, "缺 resolve_device_name")
-    check("return DEVICE_NAME_TABLE[resolve_offset_profile(profile)]" in sim,
-          "resolve_device_name 未走 resolve_offset_profile 归一")
+    check("return _lookup(DEVICE_NAME_TABLE, profile)" in sim,
+          "resolve_device_name 未走 _lookup 归一（第 42 轮）")
     check("device_name = resolve_device_name(profile)" in sim,
           "collect_metadata 未走 resolve_device_name")
     check('"device_name": "iPhone",' not in sim,
@@ -430,6 +430,23 @@ def main():
     check("RefreshOffsetCountersFromAccessor" not in mm,
           "AcqViewCntrlr.mm 出现了未约定的旧函数名 RefreshOffsetCountersFromAccessor")
     check("第 39 轮" in mm, "AcqViewCntrlr.mm 缺第 39 轮注释")
+
+    # ---- 3i. 第 42 轮：sim 表驱动 resolve_* 统一走 _lookup(table, profile) ----
+    check("def _lookup(table, profile=None):" in sim,
+          "linux_simulator.py 缺 _lookup(table, profile) 统一入口（第 42 轮）")
+    check("return table[resolve_offset_profile(profile)]" in sim,
+          "_lookup 未走 resolve_offset_profile 归一（第 42 轮）")
+    for tbl, fn in (
+        ("OFFSET_PROFILE_TABLE", "offset_profile_values"),
+        ("OS_VERSION_TABLE", "resolve_os_profile"),
+        ("DEVICE_PROFILE_TABLE", "resolve_device_profile"),
+        ("UDID_SERIAL_TABLE", "resolve_udid_serial"),
+        ("DEVICE_NAME_TABLE", "resolve_device_name"),
+    ):
+        check(f"return _lookup({tbl}, profile)" in sim,
+              f"{fn} 未走 _lookup({tbl}, profile)（第 42 轮）")
+    check(sim.count("_lookup(") >= 6,
+          f"_lookup 调用点应 >=6 处（定义 1 + 5 个函数转发），实际 {sim.count('_lookup(')}")
 
     # PROTOCOL §1.3 取值对照
     check("iOS 主版本" in proto and "17 / 18 / 26" in proto,

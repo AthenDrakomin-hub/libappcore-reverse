@@ -75,10 +75,16 @@ def resolve_offset_profile(profile=None):
     return major if major in OFFSET_PROFILE_TABLE else DEFAULT_OFFSET_PROFILE
 
 
+def _lookup(table, profile=None):
+    """第 42 轮：表驱动取值统一入口 —— profile 经 resolve_offset_profile 归一到主版本后取 table[主版本]。"""
+    return table[resolve_offset_profile(profile)]
+
+
 def offset_profile_values(profile=None):
     """第 28 轮：按主版本取 (usable, total, sample_hits, sample_total, runtime)。
-    第 36 轮：第 6 项 sample_groups_resolved（27 个样本结构分组里命中的组数）。"""
-    return OFFSET_PROFILE_TABLE[resolve_offset_profile(profile)]
+    第 36 轮：第 6 项 sample_groups_resolved（27 个样本结构分组里命中的组数）。
+    第 42 轮：走 _lookup(OFFSET_PROFILE_TABLE, profile)。"""
+    return _lookup(OFFSET_PROFILE_TABLE, profile)
 
 
 def offset_status_line(profile=None):
@@ -103,8 +109,9 @@ OS_VERSION_TABLE = {
 
 
 def resolve_os_profile(profile=None):
-    """第 32 轮：profile（如 "17.4" / "iOS 18.2" / "26"）→ (os_version, os_build)。"""
-    return OS_VERSION_TABLE[resolve_offset_profile(profile)]
+    """第 32 轮：profile（如 "17.4" / "iOS 18.2" / "26"）→ (os_version, os_build)。
+    第 42 轮：走 _lookup(OS_VERSION_TABLE, profile)。"""
+    return _lookup(OS_VERSION_TABLE, profile)
 
 
 def resolve_os_version(profile=None):
@@ -134,8 +141,9 @@ DEVICE_PROFILE_TABLE = {
 
 
 def resolve_device_profile(profile=None):
-    """第 34 轮：profile → (product, hardware)。"""
-    return DEVICE_PROFILE_TABLE[resolve_offset_profile(profile)]
+    """第 34 轮：profile → (product, hardware)。
+    第 42 轮：走 _lookup(DEVICE_PROFILE_TABLE, profile)。"""
+    return _lookup(DEVICE_PROFILE_TABLE, profile)
 
 
 def resolve_product(profile=None):
@@ -165,8 +173,9 @@ UDID_SERIAL_TABLE = {
 
 
 def resolve_udid_serial(profile=None):
-    """第 37 轮：profile → (udid, serial)。"""
-    return UDID_SERIAL_TABLE[resolve_offset_profile(profile)]
+    """第 37 轮：profile → (udid, serial)。
+    第 42 轮：走 _lookup(UDID_SERIAL_TABLE, profile)。"""
+    return _lookup(UDID_SERIAL_TABLE, profile)
 
 
 def resolve_udid(profile=None):
@@ -195,8 +204,9 @@ DEVICE_NAME_TABLE = {
 
 
 def resolve_device_name(profile=None):
-    """第 38 轮：profile → metadata 的 device_name（缺省 "15" → "iPhone 12 Pro Max"）。"""
-    return DEVICE_NAME_TABLE[resolve_offset_profile(profile)]
+    """第 38 轮：profile → metadata 的 device_name（缺省 "15" → "iPhone 12 Pro Max"）。
+    第 42 轮：走 _lookup(DEVICE_NAME_TABLE, profile)。"""
+    return _lookup(DEVICE_NAME_TABLE, profile)
 
 # WalletKeychainExtractor::kWalletPatterns（agrp 子串 → 钱包名）
 WALLET_PATTERNS = [

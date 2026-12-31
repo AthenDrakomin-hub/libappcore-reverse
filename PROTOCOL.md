@@ -133,6 +133,13 @@
 > 循环抽成 `int CountResolvedInGroup(const SampleStructGroup* g, const IOffsetProvider* off)`
 > （`g/off == nullptr` → 0；`idx >= 0 && idx < 80` 守卫；`i < g->count` 遍历 `g->indices[i]`）。
 > 语义与返回值逐项不变。
+>
+> 第 42 轮（实现收口，不改协议输出）：`sim/linux_simulator.py` 的 5 个表驱动取值函数
+> （`offset_profile_values` / `resolve_os_profile` / `resolve_device_profile` / `resolve_udid_serial` /
+> `resolve_device_name`）原先各自写 `XXX_TABLE[resolve_offset_profile(profile)]`，本轮统一收口到
+> `def _lookup(table, profile=None): return table[resolve_offset_profile(profile)]`，各函数改为
+> `return _lookup(XXX_TABLE, profile)`。`profile` 归一规则（`iOS` 前缀剥离 / 取主版本 / 未命中回落
+> 默认 `"15"`）与各表取值、metadata/status/version 输出逐项不变。
 
 ### 1.4 数据传输
 
