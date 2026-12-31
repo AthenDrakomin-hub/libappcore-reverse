@@ -17,6 +17,8 @@ set(SOURCES
     src/kernel/RealDeviceKernelMemory.cpp
     src/kernel/VersionedOffsetProvider.cpp
     src/kernel/VersionSupport.cpp          # 第 12 轮：iOS 15.0-26.0.99 版本/机型/build 支持矩阵
+    src/kernel/XpfPatchfinder.cpp          # 第 13 轮：libxpf.dylib patchfinder 封装（iOS 17/18/26 运行时偏移解析）
+    src/kernel/UserOffsetStore.cpp         # 第 13 轮：lara.offset.%s 用户持久化偏移（NSUserDefaults / CFPreferences）
     src/kernel/CustomRWRealDeviceKernelMemory.cpp
     src/permissions/KernelUcredStealer.cpp
     src/permissions/MacDirtyCowPatcher.cpp

@@ -1,0 +1,50 @@
+// UserOffsetStore.h - lara.offset.%s 用户持久化偏移（样本 libuiopsersvc 的 user-set 偏移机制）
+// 样本字符串证据（.slb-scratch/strings/Frameworks_libuiopsersvc.framework_libuiopsersvc.txt）:
+//   :1421  lara.offset.%s                                  ← 键名前缀
+//   :1425  (offs) (user-set) %s = 0x%x (default: 0x%x)     ← 32 位项
+//   :1426  (offs) (user-set) %s = 0x%llx (default: 0x%llx) ← 64 位项
+//   :1427  (offs) saved all offsets
+//   :1437  (offs) loaded user-saved offsets above
+//   :1301-1308  lara.kernprocoff / lara.allprocoff / lara.rootvnodeoff / lara.kernelcache_path /
+//               lara.kernproc_size / lara.mac_proc_enforce_off / lara.t1sz_boot
+//
+// 用途: iOS 17 / 18 / 26 没有硬编码偏移表，除 libxpf 运行时解析外，样本还允许把
+//       「手工量出来的偏移」用 lara.offset.<name> 存进 NSUserDefaults，下次启动直接读回。
+#pragma once
+#include <cstdint>
+#include <cstddef>
+
+namespace kernel {
+
+class UserOffsetStore {
+public:
+    // 键名前缀（样本 :1421）
+    static const char* KeyPrefix();          // "lara.offset."
+
+    // 读取 <key>（传入裸名，如 "off_proc_p_proc_ro"），命中返回 true 并写 out
+    // 未命中把 out 置为 fallback 并返回 false
+    static bool Load(const char* key, uint64_t* out, uint64_t fallback);
+
+    // 写入 / 删除
+    static bool Save(const char* key, uint64_t value);
+    static bool Remove(const char* key);
+    static bool Has(const char* key);
+
+    // 批量读取（按 names 顺序写 out_values / out_found），返回命中数
+    static int LoadAll(const char* const* names, int count,
+                       uint64_t* out_values, bool* out_found);
+
+    // 已知的 19 个 IOffsetProvider 字段名（与 off_* 字符串一一对应）
+    //   顺序与 XpfPatchfinder::XpfOffsetField 一致
+    static const char* const* OffsetNames(int* count);
+
+    // ---- 非 Darwin 平台的落地实现（供 Linux 单测用）----
+    // 设为 nullptr 关闭文件存储（默认）；Darwin 上走 CFPreferences（NSUserDefaults）
+    static void SetFilePathForTesting(const char* path);
+    static const char* FilePathForTesting();
+
+private:
+    static char s_file_path[512];
+};
+
+} // namespace kernel

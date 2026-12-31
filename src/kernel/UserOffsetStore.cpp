@@ -1,0 +1,245 @@
+// UserOffsetStore.cpp - lara.offset.%s 用户持久化偏移实现
+// Darwin: NSUserDefaults 等价物 CFPreferences（kCFPreferencesAnyApplication）
+// 非 Darwin（单测）: 简单文本文件 key=0xHEX，每行一条
+#include "kernel/UserOffsetStore.h"
+#include <cstdio>
+#include <cstring>
+#include <cstdlib>
+
+#if defined(__APPLE__)
+#include <CoreFoundation/CoreFoundation.h>
+#endif
+
+namespace kernel {
+
+char UserOffsetStore::s_file_path[512] = {0};
+
+const char* UserOffsetStore::KeyPrefix() {
+    return "lara.offset.";
+}
+
+// ---- 文件 fallback ----
+
+static bool file_get(const char* path, const char* full_key, uint64_t* out) {
+    if (!path || !*path) return false;
+    FILE* f = fopen(path, "r");
+    if (!f) return false;
+    char line[512];
+    bool found = false;
+    while (fgets(line, sizeof(line), f)) {
+        char* eq = strchr(line, '=');
+        if (!eq) continue;
+        *eq = '\0';
+        if (strcmp(line, full_key) != 0) continue;
+        *out = strtoull(eq + 1, nullptr, 0);
+        found = true;
+        break;
+    }
+    fclose(f);
+    return found;
+}
+
+static bool file_set(const char* path, const char* full_key, uint64_t value, bool remove) {
+    if (!path || !*path) return false;
+    // 读全部内容到内存，覆盖写回
+    char buf[4096];
+    size_t len = 0;
+    FILE* f = fopen(path, "r");
+    if (f) {
+        len = fread(buf, 1, sizeof(buf) - 1, f);
+        buf[len] = '\0';
+        fclose(f);
+    } else {
+        buf[0] = '\0';
+    }
+
+    char out[8192];
+    size_t olen = 0;
+    bool replaced = false;
+    const char* p = buf;
+    while (*p) {
+        const char* nl = strchr(p, '\n');
+        size_t l = nl ? (size_t)(nl - p) : strlen(p);
+        char line[512];
+        if (l >= sizeof(line)) l = sizeof(line) - 1;
+        memcpy(line, p, l);
+        line[l] = '\0';
+
+        char key_copy[512];
+        snprintf(key_copy, sizeof(key_copy), "%s", line);
+        char* eq = strchr(key_copy, '=');
+        if (eq) *eq = '\0';
+        if (strcmp(key_copy, full_key) == 0) {
+            replaced = true;
+            if (!remove) {
+                olen += (size_t)snprintf(out + olen, sizeof(out) - olen, "%s=0x%llx\n",
+                                         full_key, (unsigned long long)value);
+            }
+        } else if (line[0]) {
+            olen += (size_t)snprintf(out + olen, sizeof(out) - olen, "%s\n", line);
+        }
+        if (!nl) break;
+        p = nl + 1;
+    }
+    if (!replaced && !remove) {
+        olen += (size_t)snprintf(out + olen, sizeof(out) - olen, "%s=0x%llx\n",
+                                 full_key, (unsigned long long)value);
+    }
+
+    f = fopen(path, "w");
+    if (!f) return false;
+    fwrite(out, 1, olen, f);
+    fclose(f);
+    return true;
+}
+
+// ---- 公共接口 ----
+
+bool UserOffsetStore::Load(const char* key, uint64_t* out, uint64_t fallback) {
+    if (!key || !*key) {
+        if (out) *out = fallback;
+        return false;
+    }
+    char full_key[256];
+    snprintf(full_key, sizeof(full_key), "%s%s", KeyPrefix(), key);
+
+#if defined(__APPLE__)
+    CFStringRef cfKey = CFStringCreateWithCString(kCFAllocatorDefault, full_key,
+                                                  kCFStringEncodingUTF8);
+    if (cfKey) {
+        CFPropertyListRef val = CFPreferencesCopyAppValue(cfKey, kCFPreferencesAnyApplication);
+        CFRelease(cfKey);
+        if (val) {
+            bool ok = false;
+            if (CFGetTypeID(val) == CFNumberGetTypeID()) {
+                long long n = 0;
+                CFNumberGetValue((CFNumberRef)val, kCFNumberLongLongType, &n);
+                if (out) *out = (uint64_t)n;
+                ok = true;
+            } else if (CFGetTypeID(val) == CFStringGetTypeID()) {
+                char s[64] = {0};
+                if (CFStringGetCString((CFStringRef)val, s, sizeof(s), kCFStringEncodingUTF8)) {
+                    if (out) *out = strtoull(s, nullptr, 0);
+                    ok = true;
+                }
+            }
+            CFRelease(val);
+            if (ok) return true;
+        }
+    }
+#endif
+
+    uint64_t v = 0;
+    if (file_get(s_file_path, full_key, &v)) {
+        if (out) *out = v;
+        return true;
+    }
+    if (out) *out = fallback;
+    return false;
+}
+
+bool UserOffsetStore::Save(const char* key, uint64_t value) {
+    if (!key || !*key) return false;
+    char full_key[256];
+    snprintf(full_key, sizeof(full_key), "%s%s", KeyPrefix(), key);
+
+#if defined(__APPLE__)
+    CFStringRef cfKey = CFStringCreateWithCString(kCFAllocatorDefault, full_key,
+                                                  kCFStringEncodingUTF8);
+    long long n = (long long)value;
+    CFNumberRef cfVal = CFNumberCreate(kCFAllocatorDefault, kCFNumberLongLongType, &n);
+    if (cfKey && cfVal) {
+        CFPreferencesSetAppValue(cfKey, cfVal, kCFPreferencesAnyApplication);
+        CFPreferencesAppSynchronize(kCFPreferencesAnyApplication);
+        CFRelease(cfKey);
+        CFRelease(cfVal);
+        return true;
+    }
+    if (cfKey) CFRelease(cfKey);
+    if (cfVal) CFRelease(cfVal);
+#endif
+
+    return file_set(s_file_path, full_key, value, false);
+}
+
+bool UserOffsetStore::Remove(const char* key) {
+    if (!key || !*key) return false;
+    char full_key[256];
+    snprintf(full_key, sizeof(full_key), "%s%s", KeyPrefix(), key);
+
+#if defined(__APPLE__)
+    CFStringRef cfKey = CFStringCreateWithCString(kCFAllocatorDefault, full_key,
+                                                  kCFStringEncodingUTF8);
+    if (cfKey) {
+        CFPreferencesSetAppValue(cfKey, nullptr, kCFPreferencesAnyApplication);
+        CFPreferencesAppSynchronize(kCFPreferencesAnyApplication);
+        CFRelease(cfKey);
+        return true;
+    }
+#endif
+
+    return file_set(s_file_path, full_key, 0, true);
+}
+
+bool UserOffsetStore::Has(const char* key) {
+    uint64_t v = 0;
+    return Load(key, &v, 0);
+}
+
+int UserOffsetStore::LoadAll(const char* const* names, int count,
+                             uint64_t* out_values, bool* out_found) {
+    if (!names || count <= 0) return 0;
+    int hit = 0;
+    for (int i = 0; i < count; i++) {
+        const char* n = names[i];
+        if (!n) continue;
+        uint64_t v = 0;
+        bool ok = Load(n, &v, 0);
+        if (out_values) out_values[i] = v;
+        if (out_found) out_found[i] = ok;
+        if (ok) hit++;
+    }
+    return hit;
+}
+
+// 与 XpfPatchfinder::XpfOffsetField / IOffsetProvider 19 字段同序
+static const char* const kOffsetFieldNames[] = {
+    "off_proc_p_proc_ro",
+    "off_proc_ro_p_ucred",
+    "off_proc_ro_pr_task",
+    "off_proc_p_pid",
+    "off_proc_p_list_le_next",
+    "off_ucred_cr_uid",
+    "off_ucred_cr_ruid",
+    "off_ucred_cr_svuid",
+    "off_ucred_cr_gid",
+    "off_ucred_cr_groups",
+    "off_label_l_perpolicy_sandbox",
+    "off_label_l_perpolicy_amfi",
+    "off_task_itk_space",
+    "off_task_map",
+    "off_ipc_port_ip_kobject",
+    "off_ipc_port_ip_rights",
+    "off_ipc_port_ip_nsrequest",
+    "off_vm_map_hdr",
+    "off_vm_map_entry_links_next",
+};
+
+const char* const* UserOffsetStore::OffsetNames(int* count) {
+    if (count) *count = (int)(sizeof(kOffsetFieldNames) / sizeof(kOffsetFieldNames[0]));
+    return kOffsetFieldNames;
+}
+
+void UserOffsetStore::SetFilePathForTesting(const char* path) {
+    if (path) {
+        snprintf(s_file_path, sizeof(s_file_path), "%s", path);
+    } else {
+        s_file_path[0] = '\0';
+    }
+}
+
+const char* UserOffsetStore::FilePathForTesting() {
+    return s_file_path;
+}
+
+} // namespace kernel

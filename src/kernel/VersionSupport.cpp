@@ -312,6 +312,38 @@ bool CurrentIsArm64e() {
     return false;
 }
 
+// ============================================================================
+// iOS 17 / 18 / 26 的行为差异位（证据行号见 VersionSupport.h 的函数注释）
+//   15/16 → 全 false（老路径：硬编码偏移 + in-process CopyKeychain + setuid）
+//   17    → securityd_first / securityd_required / xpf_defer_hardcoded
+//           （:2204 securityd-first, skip RO2/setuid；:2186 no setuid on iOS 17+；
+//             :1435 iOS 15 起 deferring hardcoded offsets）
+//   18+   → 继承 17，并置 iOS 18 专属位（26 归 18 族，样本无 26 专属字符串）
+// ============================================================================
+IOSBehavior BehaviorForVersion(const char* version) {
+    IOSBehavior b{};
+    if (!version || !*version) return b;               // 未知版本 → 全部 false
+    Version v = ParseVersion(version);
+    if (v.major <= 0) return b;
+    if (v.major < 15) return b;                        // 12-14 走老路径（无 xpf 延迟）
+    if (v.major >= 15) b.xpf_defer_hardcoded = true;   // :1435 iOS 15: deferring hardcoded offsets
+    if (v.major < 17) return b;                        // 15 / 16：其余位全 false
+
+    b.securityd_required = true;                       // 17+ 要 securityd 辅助
+    b.securityd_first = true;                          // :2204 iOS 17+ securityd-first
+    b.allows_setuid = false;                           // :2186 no setuid on iOS 17+（语义=不允许走 setuid）
+    if (v.major >= 18) {                               // 18 / 26 同一族
+        b.minimal_helper_only = true;                  // :2206 iOS18 minimal helper-only
+        b.ucred_zone_may_be_ro = true;                 // :2184 iOS 18 ucred zone may be RO
+        b.aks_skip_heavy_decrypt = true;               // :2616 AKS iOS18 skipped heavy decrypt
+        b.aks_skip_lara_open = true;                   // :2640 AKS iOS18 skip LARA AppleKeyStore open
+        b.springboard_rc_blocked = true;               // :2750 SpringBoard RC blocked on iOS 18
+        b.securityd_mig_first = true;                  // :2774 iOS 18 MIG-first v1.14
+        b.securityd_skip_plain_retry = true;           // :2800 iOS18 skip plain retry after MIG failure
+    }
+    return b;
+}
+
 bool FlavorSupportedOnCurrentDevice(const char* flavor) {
     const char* v = CurrentVersionString();
     if (!v || !*v) return false;

@@ -80,5 +80,39 @@ bool FlavorSupportedOnCurrentDevice(const char* flavor);
 constexpr const char* kMinSupportedVersion = "15.0";
 constexpr const char* kMaxSupportedVersion = "26.0.99";
 
+// ----------------------------------------------------------------------------
+// iOS 17 / 18 / 26 的行为差异位（样本 libuiopsersvc 字符串里写明，见 §1.2 的 17/18 分支表）
+//   证据行号（.slb-scratch/strings/Frameworks_libuiopsersvc.framework_libuiopsersvc.txt）:
+//     :2204 "Phase-2: securityd fopen copy FIRST (iOS 17+ securityd-first, skip RO2/setuid)"
+//     :2186 "Cred snapshot (no setuid on iOS 17+)"
+//     :2206 "Phase-2: iOS18 minimal helper-only (no in-process CopyKeychain)"
+//     :2184 "Note: iOS 18 ucred zone may be RO; ..."
+//     :2616 "AKS iOS18: blob %lu bytes > %zu, skipped heavy decrypt at offset %d"
+//     :2640 "AKS iOS18: skip LARA AppleKeyStore open ..."
+//     :2750 "SpringBoard RC: blocked on iOS 18 until IdnWeb helper fails"
+//     :2774 "securityd attach: iOS 18 MIG-first v1.14 fast cap %ds"
+//     :2800 "securityd attach: iOS18 configured to skip plain retry after MIG failure"
+//     :1435 "(offs) iOS 15: deferring hardcoded offsets (legacy1516 / XPF)"
+// ----------------------------------------------------------------------------
+struct IOSBehavior {
+    bool securityd_first;          // iOS 17+：安全域拷贝优先（跳 RO2 / setuid）
+    bool allows_setuid;            // iOS 17+：凭据快照不走 setuid
+    bool minimal_helper_only;      // iOS 18：最小 helper-only（不做进程内 CopyKeychain）
+    bool ucred_zone_may_be_ro;     // iOS 18：ucred zone 可能只读（要 RORestrictedUcredPatcher）
+    bool aks_skip_heavy_decrypt;   // iOS 18：超阈值 blob 跳过重型解密
+    bool aks_skip_lara_open;       // iOS 18：跳过 LARA AppleKeyStore open
+    bool springboard_rc_blocked;   // iOS 18：SpringBoard RemoteCall 被挡到 IdnWeb helper 失败
+    bool securityd_mig_first;      // iOS 18：MIG-first v1.14 快通道
+    bool securityd_skip_plain_retry; // iOS 18：MIG 失败后跳过 plain 重试
+    bool xpf_defer_hardcoded;      // iOS 15+：硬编码偏移交给 legacy1516 / XPF
+    bool securityd_required;       // 任意版本：是否有 securityd 依赖（16 以下为 false）
+};
+
+// 按版本号字符串（"17.3.1" / "18.4" / "26.0.1"）给出行为位
+//   15/16：全部 false（老路径）
+//   17   ：securityd_first / securityd_required / xpf_defer_hardcoded
+//   18+  ：继承 17 并置 iOS 18 专属位（26 视为 18 族：样本无 26 专属分支字符串）
+IOSBehavior BehaviorForVersion(const char* version);
+
 } // namespace versionsupport
 } // namespace kernel

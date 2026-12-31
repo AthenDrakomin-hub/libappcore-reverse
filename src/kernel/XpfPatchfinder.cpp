@@ -1,0 +1,228 @@
+// XpfPatchfinder.cpp - libxpf.dylib patchfinder 封装实现
+// 符号来源: .slb-scratch/strings/Frameworks_libxpf.dylib.txt:1198-1211、1478-1480、1763-1983
+// 说明: 函数签名按调用点推断（dlsym 拿到的都是 C 符号），真机上可能需要按实际 ABI 调整；
+//       所有调用都做了空指针保护，dlopen 失败时退化为「未加载」状态。
+#include "kernel/XpfPatchfinder.h"
+#include "kernel/VersionSupport.h"
+#include <dlfcn.h>
+#include <cstdio>
+#include <cstring>
+#include <cstdlib>
+
+namespace kernel {
+
+// ----------------------------------------------------------------------------
+// IOffsetProvider 19 字段 → xpf 字典项名
+// libxpf 的 79 个唯一名里，直接与 19 字段同义的是 kernelStruct.task.itk_space；
+// 其余 18 项在 xpf 字典里没有同名项（样本靠 patchfinder 解析 kernelSymbol/kernelStruct
+// 后再换算，或由 lara.offset.* 用户覆盖），因此置 nullptr，ResolveOffsetSet 会跳过。
+// ----------------------------------------------------------------------------
+static const char* const kOffsetItemNames[kXpfFieldCount] = {
+    nullptr,                                  // kXpfProcProcRO
+    nullptr,                                  // kXpfProcROUcred
+    nullptr,                                  // kXpfProcROTask
+    nullptr,                                  // kXpfProcPid
+    nullptr,                                  // kXpfProcListNext
+    nullptr,                                  // kXpfUcredUID
+    nullptr,                                  // kXpfUcredRUID
+    nullptr,                                  // kXpfUcredSVUID
+    nullptr,                                  // kXpfUcredGID
+    nullptr,                                  // kXpfUcredGroups
+    nullptr,                                  // kXpfLabelSandbox
+    nullptr,                                  // kXpfLabelAMFI
+    "kernelStruct.task.itk_space",            // kXpfTaskItkSpace
+    nullptr,                                  // kXpfTaskVMMap
+    nullptr,                                  // kXpfIpcPortKObject
+    nullptr,                                  // kXpfIpcPortRights
+    nullptr,                                  // kXpfIpcPortNSRequests
+    nullptr,                                  // kXpfVMMapHdr
+    nullptr,                                  // kXpfVMMapEntryLink
+};
+
+static const char* const kItemPrefixes[] = {
+    "kernelSymbol.",
+    "kernelStruct.",
+    "kernelConstant.",
+    "kernelGadget.",
+    nullptr
+};
+
+// ----------------------------------------------------------------------------
+// dlsym 辅助
+// ----------------------------------------------------------------------------
+static void* xpf_dlsym(void* handle, const char* name) {
+    if (!handle || !name) return nullptr;
+    void* p = dlsym(handle, name);
+    if (!p) {
+        // 有些版本导出名不带前导下划线
+        char alt[160];
+        snprintf(alt, sizeof(alt), "%s", name);
+        if (alt[0] == '_') {
+            p = dlsym(handle, alt + 1);
+        }
+    }
+    return p;
+}
+
+// ----------------------------------------------------------------------------
+
+XpfPatchfinder& XpfPatchfinder::Shared() {
+    static XpfPatchfinder inst;
+    return inst;
+}
+
+bool XpfPatchfinder::Load(const char* path) {
+    if (handle_) return true;
+    if (load_attempted_) return false;
+    load_attempted_ = true;
+
+    const char* p = (path && *path) ? path : "@executable_path/Frameworks/libxpf.dylib";
+    handle_ = dlopen(p, RTLD_NOW | RTLD_GLOBAL);
+    if (!handle_) {
+        // 退一步：直接按库名找（已加载或 dyld 搜索路径命中）
+        handle_ = dlopen("libxpf.dylib", RTLD_NOW | RTLD_GLOBAL);
+        if (handle_) {
+            loaded_path_ = "libxpf.dylib";
+        } else {
+            printf("[-] XpfPatchfinder: dlopen(%s) failed\n", p);
+            return false;
+        }
+    } else {
+        loaded_path_ = p;
+    }
+
+    fn_start_        = xpf_dlsym(handle_, "_xpf_start_with_kernel_path");
+    fn_construct_    = xpf_dlsym(handle_, "_xpf_construct_offset_dictionary");
+    fn_item_resolve_ = xpf_dlsym(handle_, "_xpf_item_resolve");
+    fn_set_supported_= xpf_dlsym(handle_, "_xpf_set_is_supported");
+    fn_get_error_    = xpf_dlsym(handle_, "_xpf_get_error");
+    fn_stop_         = xpf_dlsym(handle_, "_xpf_stop");
+
+    printf("[+] XpfPatchfinder: loaded %s (start=%s construct=%s item_resolve=%s)\n",
+           loaded_path_,
+           fn_start_ ? "ok" : "-",
+           fn_construct_ ? "ok" : "-",
+           fn_item_resolve_ ? "ok" : "-");
+    return true;
+}
+
+bool XpfPatchfinder::IsLoaded() const {
+    return handle_ != nullptr;
+}
+
+const char* XpfPatchfinder::LoadedPath() const {
+    return loaded_path_ ? loaded_path_ : "";
+}
+
+// 版本谓词符号（样本 libxpf 导出的 7 个 supported_* + arm64/kcall/trigon 谓词）
+static const char* const kSupportPredicates[] = {
+    "_xpf_supported_always",
+    "_xpf_supported_1516",
+    "_xpf_supported_15up",
+    "_xpf_supported_15down",
+    "_xpf_supported_16up",
+    "_xpf_supported_16down",
+    "_xpf_supported_arm64",
+    nullptr
+};
+
+bool XpfPatchfinder::SupportedByPredicate(const char* version) const {
+    if (!handle_ || !version || !*version) return false;
+
+    // 只用于打印/兜底：主判定走 kernel::versionsupport::FlavorSupported
+    int major = versionsupport::ParseVersion(version).major;
+    (void)major;
+
+    typedef int (*pred_fn_t)(void);
+    for (int i = 0; kSupportPredicates[i]; i++) {
+        void* fn = xpf_dlsym(handle_, kSupportPredicates[i]);
+        if (fn && ((pred_fn_t)fn)() != 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool XpfPatchfinder::SetIsSupported() const {
+    if (!handle_ || !fn_set_supported_) return false;
+    typedef int (*fn_t)(void);
+    return ((fn_t)fn_set_supported_)() != 0;
+}
+
+bool XpfPatchfinder::StartWithKernelPath(const char* kernelcachePath) {
+    if (!handle_ || !fn_start_ || !kernelcachePath || !*kernelcachePath) return false;
+    typedef int (*fn_t)(const char*);
+    int ret = ((fn_t)fn_start_)(kernelcachePath);
+    started_ = (ret == 0);
+    printf("[*] XpfPatchfinder: start_with_kernel_path(%s) → %d\n", kernelcachePath, ret);
+    return started_;
+}
+
+void* XpfPatchfinder::ConstructOffsetDictionary() {
+    if (!handle_ || !fn_construct_) return nullptr;
+    typedef void* (*fn_t)(void);
+    dict_ = ((fn_t)fn_construct_)();
+    printf("[*] XpfPatchfinder: construct_offset_dictionary → %p\n", dict_);
+    return dict_;
+}
+
+bool XpfPatchfinder::ResolveItem(void* dict, const char* itemName, uint64_t* outValue) {
+    if (!handle_ || !fn_item_resolve_ || !dict || !itemName || !outValue) return false;
+    typedef int (*fn_t)(void*, const char*, void*);
+    uint64_t value = 0;
+    int ret = ((fn_t)fn_item_resolve_)(dict, itemName, &value);
+    if (ret != 0) return false;
+    *outValue = value;
+    return true;
+}
+
+int XpfPatchfinder::ResolveOffsetSet(void* dict, uint64_t* out_values, bool* out_ok) {
+    if (!out_values || !out_ok) return 0;
+    memset(out_values, 0, sizeof(uint64_t) * kXpfFieldCount);
+    memset(out_ok, 0, sizeof(bool) * kXpfFieldCount);
+
+    int resolved = 0;
+    for (int i = 0; i < kXpfFieldCount; i++) {
+        const char* name = kOffsetItemNames[i];
+        if (!name) continue;                       // xpf 字典无同名项 → 留给 lara.offset 覆盖
+        uint64_t v = 0;
+        if (ResolveItem(dict, name, &v)) {
+            out_values[i] = v;
+            out_ok[i] = true;
+            resolved++;
+        }
+    }
+    printf("[*] XpfPatchfinder: resolve_offset_set → %d/%d\n", resolved, (int)kXpfFieldCount);
+    return resolved;
+}
+
+const char* XpfPatchfinder::LastError() const {
+    if (!handle_ || !fn_get_error_) return nullptr;
+    typedef const char* (*fn_t)(void);
+    return ((fn_t)fn_get_error_)();
+}
+
+void XpfPatchfinder::Stop() {
+    if (handle_ && fn_stop_) {
+        typedef void (*fn_t)(void);
+        ((fn_t)fn_stop_)();
+    }
+    started_ = false;
+    dict_ = nullptr;
+}
+
+const char* const* XpfPatchfinder::OffsetItemNames(int* count) {
+    if (count) *count = kXpfFieldCount;
+    return kOffsetItemNames;
+}
+
+const char* const* XpfPatchfinder::ItemPrefixes(int* count) {
+    if (count) {
+        int n = 0;
+        while (kItemPrefixes[n]) n++;
+        *count = n;
+    }
+    return kItemPrefixes;
+}
+
+} // namespace kernel

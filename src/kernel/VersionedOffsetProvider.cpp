@@ -2,7 +2,19 @@
 // 偏移值参考: Dopamine/libjailbreak, Fugu15, XNU 源码
 // 注意: 具体偏移需按 iOS 版本和设备型号验证
 #include "kernel/VersionedOffsetProvider.h"
+#include "kernel/UserOffsetStore.h"
+#include "kernel/XpfPatchfinder.h"
+#include <stddef.h>
+#if defined(__APPLE__)
 #include <sys/sysctl.h>
+#else
+// 非 Darwin（Linux 单测）：没有 sysctlbyname，统一返回失败
+static inline int sysctlbyname(const char* name, void* oldp, size_t* oldlenp, void* newp,
+                               size_t newlen) {
+    (void)name; (void)oldp; (void)oldlenp; (void)newp; (void)newlen;
+    return -1;
+}
+#endif
 #include <stdio.h>
 #include <string.h>
 #include <memory>
@@ -203,31 +215,53 @@ public:
 // ============================================================================
 class OffsetProviderRuntimeXpf : public IOffsetProvider {
 public:
-    explicit OffsetProviderRuntimeXpf(int major) : major_(major) {}
+    explicit OffsetProviderRuntimeXpf(int major) : major_(major) {
+        // 19 个结构偏移字段：默认 0（= 待 libxpf 运行时解析）
+        // 若用户曾在样本里手工量过偏移并落盘（lara.offset.<name>），这里优先读回。
+        // 证据: libuiopsersvc:1421 "lara.offset.%s" / :1425 "(offs) (user-set) %s = 0x%x"
+        //       / :1437 "(offs) loaded user-saved offsets above"
+        int n = 0;
+        const char* const* names = UserOffsetStore::OffsetNames(&n);
+        if (n > (int)kXpfFieldCount) n = (int)kXpfFieldCount;
+        uint64_t vals[kXpfFieldCount] = {0};
+        bool found[kXpfFieldCount] = {false};
+        user_override_count_ = UserOffsetStore::LoadAll(names, n, vals, found);
+        for (int i = 0; i < n; i++) {
+            if (found[i]) {
+                fields_[i] = vals[i];
+                printf("[+] RuntimeXpf: user-set offset %s = 0x%llx\n", names[i],
+                       (unsigned long long)vals[i]);
+            }
+        }
+        if (user_override_count_ > 0) {
+            printf("[+] RuntimeXpf: loaded %d user-saved offset(s) (lara.offset.*)\n",
+                   user_override_count_);
+        }
+    }
 
-    uint32_t ProcProcRO() const override { return 0; }
-    uint32_t ProcROUcred() const override { return 0; }
-    uint32_t ProcROTask() const override { return 0; }
-    uint32_t ProcPid() const override { return 0; }
-    uint32_t ProcListNext() const override { return 0; }
+    uint32_t ProcProcRO() const override { return (uint32_t)fields_[kXpfProcProcRO]; }
+    uint32_t ProcROUcred() const override { return (uint32_t)fields_[kXpfProcROUcred]; }
+    uint32_t ProcROTask() const override { return (uint32_t)fields_[kXpfProcROTask]; }
+    uint32_t ProcPid() const override { return (uint32_t)fields_[kXpfProcPid]; }
+    uint32_t ProcListNext() const override { return (uint32_t)fields_[kXpfProcListNext]; }
 
-    uint32_t UcredUID() const override { return 0; }
-    uint32_t UcredRUID() const override { return 0; }
-    uint32_t UcredSVUID() const override { return 0; }
-    uint32_t UcredGID() const override { return 0; }
-    uint32_t UcredGroups() const override { return 0; }
-    uint32_t LabelSandbox() const override { return 0; }
-    uint32_t LabelAMFI() const override { return 0; }
+    uint32_t UcredUID() const override { return (uint32_t)fields_[kXpfUcredUID]; }
+    uint32_t UcredRUID() const override { return (uint32_t)fields_[kXpfUcredRUID]; }
+    uint32_t UcredSVUID() const override { return (uint32_t)fields_[kXpfUcredSVUID]; }
+    uint32_t UcredGID() const override { return (uint32_t)fields_[kXpfUcredGID]; }
+    uint32_t UcredGroups() const override { return (uint32_t)fields_[kXpfUcredGroups]; }
+    uint32_t LabelSandbox() const override { return (uint32_t)fields_[kXpfLabelSandbox]; }
+    uint32_t LabelAMFI() const override { return (uint32_t)fields_[kXpfLabelAMFI]; }
 
-    uint32_t TaskItkSpace() const override { return 0; }
-    uint32_t TaskVMMap() const override { return 0; }
+    uint32_t TaskItkSpace() const override { return (uint32_t)fields_[kXpfTaskItkSpace]; }
+    uint32_t TaskVMMap() const override { return (uint32_t)fields_[kXpfTaskVMMap]; }
 
-    uint32_t IpcPortKObject() const override { return 0; }
-    uint32_t IpcPortRights() const override { return 0; }
-    uint32_t IpcPortNSRequests() const override { return 0; }
+    uint32_t IpcPortKObject() const override { return (uint32_t)fields_[kXpfIpcPortKObject]; }
+    uint32_t IpcPortRights() const override { return (uint32_t)fields_[kXpfIpcPortRights]; }
+    uint32_t IpcPortNSRequests() const override { return (uint32_t)fields_[kXpfIpcPortNSRequests]; }
 
-    uint32_t VMMapHdr() const override { return 0; }
-    uint32_t VMMapEntryLink() const override { return 0; }
+    uint32_t VMMapHdr() const override { return (uint32_t)fields_[kXpfVMMapHdr]; }
+    uint32_t VMMapEntryLink() const override { return (uint32_t)fields_[kXpfVMMapEntryLink]; }
 
     uint64_t KernelTextBase() const override { return 0; }
     uint64_t Allproc() const override { return 0; }
@@ -244,10 +278,20 @@ public:
     }
 
     // 偏移需由 libxpf 的 patchfinder 在运行时解析后填充
+    //（用户手工覆盖项只是其中一部分，其余仍待解析）
     bool RequiresRuntimeResolve() const override { return true; }
+
+    // 覆盖项个数 + 直接取字段（供测试 / 诊断用）
+    int UserOverrideCount() const { return user_override_count_; }
+    uint64_t Field(int idx) const {
+        if (idx < 0 || idx >= (int)kXpfFieldCount) return 0;
+        return fields_[idx];
+    }
 
 private:
     int major_;
+    uint64_t fields_[kXpfFieldCount] = {0};
+    int user_override_count_ = 0;
 };
 
 // ============================================================================
