@@ -58,6 +58,17 @@
 - (void)MetadataServerOnNewSession:(int)client_fd;
 - (void)MetadataServerOnData:(int)client_fd data:(NSData*)data;
 
+// === 采集命令（PROTOCOL §1.3） ===
+- (void)MemoServerOnNewSession:(int)client_fd;
+- (void)SmsServerOnNewSession:(int)client_fd;
+- (void)ContactsServerOnNewSession:(int)client_fd;
+- (void)LocationServerOnNewSession:(int)client_fd;
+- (void)WalletServerOnNewSession:(int)client_fd;
+- (void)WalletKeychainServerOnNewSession:(int)client_fd;
+
+// === upload（PROTOCOL §1.7） ===
+- (void)UploadServerOnNewSession:(int)client_fd type:(NSString*)type;
+
 // === 观察者获取 ===
 - (id)ServerGetFilesystemObserver;
 - (id)ServerGetKeychainObserver;

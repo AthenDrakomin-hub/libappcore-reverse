@@ -138,6 +138,30 @@ python -m pytest tests/ -v
 - `samples/gtgj_signed.ipa`、`samples/manifest.plist`、`samples/unpacked/` — 样本与解包产物
 - `.slb-scratch/strings/*.txt` — 19 个 Mach-O 的 `strings` 全量转储
 
+## Linux 可运行模拟器（1337 端口全能力）
+
+Linux 侧没有 Foundation / CommonCrypto，ObjC 源码只在 Apple 平台编译；`sim/` 用纯 Python 复刻了
+1337 端口服务端与全部 12 个命令（PROTOCOL.md §1.3 的 11 个 + 扩展 `walletkc`），可直接运行：
+
+```bash
+python3 sim/linux_simulator.py init --root simdata/ios        # 构造仿 iOS 沙盒数据
+python3 sim/linux_simulator.py selftest --root simdata/ios    # 12 个命令自检（PASS 12/12）
+python3 sim/linux_simulator.py serve --root simdata/ios --port 1337
+python3 tests/test_1337_simulator.py                          # 端到端（socket + 上传接收端）
+python3 sim/linux_simulator.py wext pack <dir> <out.wext>     # libCacheSync 的 WExt 容器
+```
+
+| 文件 | 作用 |
+|---|---|
+| `sim/aesgcm.py` | 纯 Python AES-256 / AES-GCM / RFC 3394 unwrap（FIPS-197 + RFC3394 + NIST GCM 自检） |
+| `sim/simenv.py` | 构造 notes.sqlite / sms.db / AddressBook.sqlitedb / locationd / 容器 / keychain-2.db（genp + v7 blob） |
+| `sim/linux_simulator.py` | 1337 服务端 12 命令 + upload 转发 + WExt + selftest |
+| `tests/test_1337_simulator.py` | 端到端测试（原始 socket 逐命令断言） |
+
+命令覆盖：`filesystem / keychain / metadata / status / version / upload / memo / sms / contacts / location / wallet / walletkc`。
+
+版本覆盖与模块清单见 `reports/1337_capability_and_version_coverage.md`。
+
 ## 文档
 
 - [BUILD.md](BUILD.md) - 完整部署与使用指南

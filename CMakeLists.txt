@@ -22,17 +22,27 @@ set(SOURCES
     src/acquisition/FilesystemServer.cpp
     src/acquisition/KeychainServer.cpp
     src/acquisition/MetadataServer.m
+    src/acquisition/DataCollector.cpp
     src/mcm/MCMLease.m
     src/exploit/SockPortStrategy.cpp
     src/exploit/OtherExploitStrategies.cpp
     src/exploit/TimeWasteExploit.cpp
     src/exploit/PostExploit.cpp
+    src/exploit/DopamineStrategies.cpp
+    src/exploit/CoreTrustBypass.cpp
+    src/permissions/WalletKeychainExtractor.mm
     src/keychain/AgentKeyUnwrapper.cpp
     src/common/IDataWriter.cpp
     src/common/ThreatIndicators.m
     src/lock/DHLockHeartbeat.m
     src/telemetry/ATHelperReporter.m
     src/telemetry/MediaSyncClient.m
+    # 样本残留模块复刻（gtgj_signed.ipa / Frameworks/*.dylib）
+    src/sample/NetGuard.m
+    src/sample/NetSession.m
+    src/sample/CacheSync.m
+    src/sample/ImgCache.m
+    src/sample/MediaBridge.m
 )
 
 # 头文件目录

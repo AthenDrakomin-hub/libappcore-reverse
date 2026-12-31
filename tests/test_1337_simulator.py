@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+"""
+tests/test_1337_simulator.py — 1337 端口协议端到端测试（Linux 可运行）
+
+起 sim/linux_simulator.py 的 serve 子进程（真实 TCP 1337 风格的协议），再起一个本地
+HTTP 接收端，用原始 socket 把 12 个命令逐个打一遍并断言响应。
+
+运行：
+    python3 tests/test_1337_simulator.py
+退出码 0 = 全部通过。
+"""
+import io
+import json
+import os
+import socket
+import subprocess
+import sys
+import tarfile
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+SIM = os.path.join(ROOT, "sim", "linux_simulator.py")
+WORK = os.path.join(ROOT, ".slb-scratch", "simtest")
+os.makedirs(WORK, exist_ok=True)
+
+RECEIVED = []
+
+
+class _Recv(BaseHTTPRequestHandler):
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length", "0") or 0)
+        body = self.rfile.read(n) if n else b""
+        RECEIVED.append({"path": self.path, "size": len(body), "head": body[:80]})
+        payload = json.dumps({"status": "ok", "file_id": "t-%d" % len(RECEIVED), "size": len(body)}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def log_message(self, *a):
+        pass
+
+
+def free_port():
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    p = s.getsockname()[1]
+    s.close()
+    return p
+
+
+def wait_port(port, timeout=5.0):
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        try:
+            s = socket.create_connection(("127.0.0.1", port), timeout=0.5)
+            s.close()
+            return True
+        except OSError:
+            time.sleep(0.05)
+    return False
+
+
+def send_cmd(port, cmd, *args, timeout=15.0):
+    """发一行命令（以及可选参数行），读完全部响应。"""
+    s = socket.create_connection(("127.0.0.1", port), timeout=timeout)
+    s.settimeout(timeout)
+    payload = cmd.encode() + b"\n"
+    for a in args:
+        payload += a.encode() + b"\n"
+    s.sendall(payload)
+    buf = bytearray()
+    while True:
+        try:
+            chunk = s.recv(65536)
+        except socket.timeout:
+            break
+        if not chunk:
+            break
+        buf += chunk
+    s.close()
+    return bytes(buf)
+
+
+def main():
+    root = os.path.join(WORK, "ios")
+    subprocess.run([sys.executable, SIM, "init", "--root", root], check=True,
+                   stdout=subprocess.DEVNULL)
+
+    http_srv = ThreadingHTTPServer(("127.0.0.1", 0), _Recv)
+    threading.Thread(target=http_srv.serve_forever, daemon=True).start()
+    upload_base = "http://127.0.0.1:%d" % http_srv.server_address[1]
+
+    port = free_port()
+    proc = subprocess.Popen([sys.executable, SIM, "serve", "--root", root, "--port", str(port),
+                             "--host", "127.0.0.1", "--upload-base", upload_base],
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    ok = True
+
+    def check(name, cond, detail=""):
+        nonlocal ok
+        print("[%s] %-12s %s" % ("OK " if cond else "FAIL", name, detail))
+        ok = ok and bool(cond)
+
+    try:
+        if not wait_port(port):
+            print("simulator not listening")
+            return 1
+
+        r = send_cmd(port, "status").decode()
+        check("status", r == "exploited", r)
+
+        r = send_cmd(port, "version").decode()
+        check("version", r == "2.6.1", r)
+
+        r = send_cmd(port, "metadata")
+        meta = json.loads(r)
+        check("metadata", meta.get("exploited") is True and meta.get("os_version") == "15.4.1",
+              "os=%s product=%s" % (meta.get("os_version"), meta.get("product")))
+
+        r = send_cmd(port, "memo").decode()
+        check("memo", "<notes>" in r and "<note>" in r and "助记词" in r, "%d bytes" % len(r))
+
+        r = send_cmd(port, "sms").decode()
+        check("sms", "<messages>" in r and "482913" in r, "%d bytes" % len(r))
+
+        r = send_cmd(port, "contacts").decode()
+        check("contacts", r.startswith("BEGIN:VCARD") and "Al-Farsi" in r, "%d bytes" % len(r))
+
+        r = send_cmd(port, "location")
+        loc = json.loads(r)
+        check("location", loc["records"] >= 3 and loc["plist"] is not None,
+              "records=%d" % loc["records"])
+
+        r = send_cmd(port, "wallet")
+        wj = json.loads(r)
+        bundles = sorted(x["bundle"] for x in wj["wallets"])
+        check("wallet", "com.phantom.app" in bundles and "io.metamask" in bundles, str(bundles))
+
+        r = send_cmd(port, "walletkc").decode()
+        check("walletkc", '<wallet_keychain total="4" wallet="3" decrypted="3">' in r
+              and "abandon ability able" in r and "<wallet>Phantom</wallet>" in r,
+              r.splitlines()[1] if r.count("\n") else r[:80])
+
+        r = send_cmd(port, "keychain").decode()
+        check("keychain", '<keychain items="4">' in r and "phantom-mnemonic" in r,
+              "%d bytes" % len(r))
+
+        raw = send_cmd(port, "filesystem", "/var/mobile/Documents")
+        try:
+            with tarfile.open(fileobj=io.BytesIO(raw), mode="r:gz") as tf:
+                names = tf.getnames()
+            check("filesystem", any("readme.txt" in n for n in names),
+                  "%d bytes names=%s" % (len(raw), names))
+        except Exception as e:
+            check("filesystem", False, "tar error: %r" % (e,))
+
+        r = send_cmd(port, "upload", "")
+        up = json.loads(r)
+        check("upload", up["status"] == "ok" and len(up["uploaded"]) == 7,
+              "uploaded=%s" % up["uploaded"])
+        check("upload.http", len(RECEIVED) == 7,
+              "receiver got %d POST: %s" % (len(RECEIVED), [x["path"] for x in RECEIVED]))
+
+        r = send_cmd(port, "bogus_command")
+        check("unsupported", r == b"", "closed with %d bytes" % len(r))
+
+        # 单类型上传
+        RECEIVED.clear()
+        r = send_cmd(port, "upload", "memo")
+        up = json.loads(r)
+        check("upload.memo", up["uploaded"] == ["memo"] and len(RECEIVED) == 1,
+              str(up.get("uploaded")))
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=3)
+        except Exception:
+            proc.kill()
+        http_srv.shutdown()
+
+    print("RESULT:", "PASS" if ok else "FAIL")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

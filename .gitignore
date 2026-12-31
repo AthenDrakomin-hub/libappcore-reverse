@@ -55,3 +55,7 @@ credentials/
 samples/
 .slb-scratch/
 会话全量.md
+
+# Python
+__pycache__/
+*.pyc
