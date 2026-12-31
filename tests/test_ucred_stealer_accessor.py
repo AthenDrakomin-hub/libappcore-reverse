@@ -213,22 +213,24 @@ def main():
           "构造函数未初始化 label_backed_(false)")
 
     bl = func_body(cpp, "BackupLabel")
-    check("acc.UcredLabelSandbox(ucred, &sbx)" in bl,
-          "BackupLabel 的 accessor 分支未走 UcredLabelSandbox")
-    check("acc.UcredLabelAMFI(ucred, &amfi)" in bl,
-          "BackupLabel 的 accessor 分支未走 UcredLabelAMFI")
-    check("label_backed_ = ok_s || ok_a;" in bl,
-          "BackupLabel 未把 label_backed_ 置为 ok_s || ok_a")
+    check("BackupLabelFields(acc, ucred, labels)" in bl,
+          "BackupLabel 未走 BackupLabelFields 共享骨架（第 46 轮）")
+    check("uint64_t labels[2] = {orig_label_sandbox_, orig_label_amfi_};" in bl,
+          "BackupLabel 缺 labels[2] 初值（第 46 轮）")
+    check("orig_label_sandbox_ = labels[0];" in bl and "orig_label_amfi_ = labels[1];" in bl,
+          "BackupLabel 未回写 labels[0..1]（第 46 轮）")
+    check("label_backed_ = n > 0;" in bl,
+          "BackupLabel 未把 label_backed_ 置为 (成功个数 > 0)（第 46 轮）")
     check("orig_label_sandbox_ = km->Read<uint64_t>(ucred + offsets->LabelSandbox())" in bl,
           "BackupLabel 缺旧路径 LabelSandbox 直读")
     check("orig_label_amfi_ = km->Read<uint64_t>(ucred + offsets->LabelAMFI())" in bl,
           "BackupLabel 缺旧路径 LabelAMFI 直读")
 
     pl = func_body(cpp, "PatchLabel")
-    check("acc.SetLabelSandbox(ucred, sandbox_label)" in pl,
-          "PatchLabel 的 accessor 分支未走 SetLabelSandbox（第 26 轮 setter 未消费）")
-    check("acc.SetLabelAMFI(ucred, amfi_label)" in pl,
-          "PatchLabel 的 accessor 分支未走 SetLabelAMFI（第 26 轮 setter 未消费）")
+    check("WriteLabelFields(acc, ucred, labels)" in pl,
+          "PatchLabel 未走 WriteLabelFields 共享骨架（第 46 轮）")
+    check("const uint64_t labels[2] = {sandbox_label, amfi_label};" in pl,
+          "PatchLabel 缺 labels[2] 初值（第 46 轮）")
     check("km->Write<uint64_t>(ucred + offsets->LabelSandbox(), sandbox_label)" in pl,
           "PatchLabel 缺旧路径 LabelSandbox 直写")
     check("km->Write<uint64_t>(ucred + offsets->LabelAMFI(), amfi_label)" in pl,
@@ -236,14 +238,51 @@ def main():
 
     rl = func_body(cpp, "RestoreLabel")
     check("if (!label_backed_)" in rl, "RestoreLabel 缺未备份跳过判断")
-    check("acc.SetLabelSandbox(ucred, orig_label_sandbox_)" in rl,
-          "RestoreLabel 的 accessor 分支未走 SetLabelSandbox")
-    check("acc.SetLabelAMFI(ucred, orig_label_amfi_)" in rl,
-          "RestoreLabel 的 accessor 分支未走 SetLabelAMFI")
+    check("WriteLabelFields(acc, ucred, labels)" in rl,
+          "RestoreLabel 未走 WriteLabelFields 共享骨架（第 46 轮）")
+    check("const uint64_t labels[2] = {orig_label_sandbox_, orig_label_amfi_};" in rl,
+          "RestoreLabel 缺 labels[2] 初值（第 46 轮）")
     check("km->Write<uint64_t>(ucred + offsets->LabelSandbox(), orig_label_sandbox_)" in rl,
           "RestoreLabel 缺旧路径 LabelSandbox 直写")
     check("km->Write<uint64_t>(ucred + offsets->LabelAMFI(), orig_label_amfi_)" in rl,
           "RestoreLabel 缺旧路径 LabelAMFI 直写")
+
+    # ---- 4b2. 第 46 轮：kUcredLabelFields 字段表（2 项 getter + 2 项 setter）+ 两个共享骨架 ----
+    check("struct UcredLabelField {" in cpp,
+          "KernelUcredStealer.cpp 缺 UcredLabelField 结构（第 46 轮）")
+    check("const UcredLabelField kUcredLabelFields[2] = {" in cpp,
+          "KernelUcredStealer.cpp 缺 kUcredLabelFields[2] 字段表（第 46 轮）")
+    for g in ("UcredLabelSandbox", "UcredLabelAMFI"):
+        check(f"&kernel::KernelStructAccessor::{g}," in cpp,
+              f"kUcredLabelFields 缺 getter {g}（第 46 轮）")
+    for s in ("SetLabelSandbox", "SetLabelAMFI"):
+        check(f"&kernel::KernelStructAccessor::{s}" in cpp,
+              f"kUcredLabelFields 缺 setter {s}（第 46 轮）")
+    lb = free_func_body(cpp, "BackupLabelFields")
+    check(lb != "", "找不到 BackupLabelFields 共享骨架（第 46 轮）")
+    if lb:
+        check("ucred == 0" in lb, "BackupLabelFields 缺 ucred == 0 守卫（第 46 轮）")
+        check("for (int i = 0; i < 2; i++)" in lb,
+              "BackupLabelFields 未按 2 项循环（第 46 轮）")
+        check("kUcredLabelFields[i].get" in lb,
+              "BackupLabelFields 未走 kUcredLabelFields[i].get（第 46 轮）")
+        check("io[i] = v;" in lb, "BackupLabelFields 读成功才覆写 io[i]（第 46 轮）")
+        check("return n;" in lb, "BackupLabelFields 未返回成功个数（第 46 轮）")
+    lw = free_func_body(cpp, "WriteLabelFields")
+    check(lw != "", "找不到 WriteLabelFields 共享骨架（第 46 轮）")
+    if lw:
+        check("ucred == 0" in lw, "WriteLabelFields 缺 ucred == 0 守卫（第 46 轮）")
+        check("for (int i = 0; i < 2; i++)" in lw,
+              "WriteLabelFields 未按 2 项循环（第 46 轮）")
+        check("kUcredLabelFields[i].set" in lw,
+              "WriteLabelFields 未走 kUcredLabelFields[i].set（第 46 轮）")
+        check("&& ok" in lw, "WriteLabelFields 未把 2 个 setter 的结果累积进 ok（第 46 轮）")
+    # 反向：三个 accessor 分支里不得再出现手写 acc.UcredLabel* / acc.SetLabel*
+    for fn in ("BackupLabel", "PatchLabel", "RestoreLabel"):
+        b = func_body(cpp, fn)
+        check("acc.UcredLabelSandbox(" not in b and "acc.UcredLabelAMFI(" not in b and
+              "acc.SetLabelSandbox(" not in b and "acc.SetLabelAMFI(" not in b,
+              f"{fn} 仍手写 label getter/setter 调用（应走表驱动，第 46 轮）")
 
     # ---- 4c. 第 35 轮：Steal 的 patch_label_ 开关（默认关） ----
     check("void SetPatchLabel(bool on)" in bh, "KernelUcredStealer.h 缺 SetPatchLabel（第 35 轮）")

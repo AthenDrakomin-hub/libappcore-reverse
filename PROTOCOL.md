@@ -177,6 +177,16 @@
 > `SampleIndexForName(offset_key)`），三个方法改为直接 `NamedSampleIndex(offset_key)` 转发
 > （`SampleOffset` 有 `idx < 0` 守卫、`ReadAtOffset` 有偏移 0 早退，nullptr 语义不变）。
 > 语义与返回值逐项不变。
+>
+> 第 46 轮（实现收口，不改协议输出）：`permissions::KernelUcredStealer` 的
+> `BackupLabel` / `PatchLabel` / `RestoreLabel` 三处 accessor 分支原先各写 2 行同名 getter/setter 调用
+> （`acc.UcredLabelSandbox/UcredLabelAMFI` 与 `acc.SetLabelSandbox/SetLabelAMFI`，均为 uint64_t）；
+> 本轮抽成匿名命名空间字段表 `const UcredLabelField kUcredLabelFields[2]`（成员函数指针 get/set 各 2 项）+
+> 两个共享骨架 `int BackupLabelFields(const kernel::KernelStructAccessor& acc, uint64_t ucred, uint64_t io[2])`
+> （`ucred == 0` → 0；读成功才覆盖对应槽，返回成功个数）与
+> `bool WriteLabelFields(const kernel::KernelStructAccessor& acc, uint64_t ucred, const uint64_t in[2])`
+> （`ucred == 0` → false；2 个 setter 全都尝试，全部成功才 true）。`BackupLabel` 的
+> `label_backed_ = ok_s || ok_a` 改为 `label_backed_ = n > 0`（等价）。语义与返回值逐项不变。
 
 ### 1.4 数据传输
 
