@@ -197,6 +197,33 @@ def main():
         check("profile.line26", _L.offset_status_line("26.1") == "offsets=0/19 sample=0/80 runtime=1",
               _L.offset_status_line("26.1"))
 
+        # ---- 第 32 轮：metadata 的 os_version / os_build 跟着 --profile 的主版本走 ----
+        check("profile.os15", _L.resolve_os_version(None) == "15.4.1"
+              and _L.resolve_os_build(None) == "19E258"
+              and _L.resolve_os_version("15.4.1") == "15.4.1",
+              "default=%s/%s" % (_L.resolve_os_version(None), _L.resolve_os_build(None)))
+        check("profile.os17", _L.resolve_os_version("17.4") == "17.4"
+              and _L.resolve_os_build("17.4") == "21E219"
+              and _L.resolve_os_version("iOS 17") == "17.4",
+              "17.4→%s/%s" % (_L.resolve_os_version("17.4"), _L.resolve_os_build("17.4")))
+        check("profile.os18", _L.resolve_os_version("18.2") == "18.2"
+              and _L.resolve_os_version("iOS 18") == "18.2",
+              "18.2→%s" % _L.resolve_os_version("18.2"))
+        check("profile.os26", _L.resolve_os_version("26") == "26.0"
+              and _L.resolve_os_version("26.1") == "26.0",
+              "26→%s" % _L.resolve_os_version("26"))
+        check("profile.os_unknown", _L.resolve_os_version("99.1") == "15.4.1"
+              and _L.resolve_os_version("") == "15.4.1",
+              "99.1→%s" % _L.resolve_os_version("99.1"))
+        check("profile.os_table", len(_L.OS_VERSION_TABLE) == 9
+              and set(_L.OS_VERSION_TABLE) == {"11", "12", "13", "14", "15", "16",
+                                               "17", "18", "26"},
+              "keys=%s" % sorted(_L.OS_VERSION_TABLE))
+        check("profile.meta_default", json.loads(_L.collect_metadata(root)).get("os_version") == "15.4.1",
+              _L.collect_metadata(root)[:60])
+        check("profile.meta_17", json.loads(_L.collect_metadata(root, "17.4")).get("os_version") == "17.4",
+              _L.collect_metadata(root, "17.4")[:60])
+
         # 端到端：另起一个 --profile 17.4 的 serve，status / version 应走 RuntimeXpf 档
         port2 = free_port()
         proc2 = subprocess.Popen([sys.executable, SIM, "serve", "--root", root, "--port", str(port2),
@@ -208,6 +235,11 @@ def main():
                 check("profile17.status", r == "exploited offsets=0/19 sample=0/80 runtime=1", r)
                 r = send_cmd(port2, "version").decode()
                 check("profile17.version", r == "2.6.1 offsets=0/19 sample=0/80 runtime=1", r)
+                r = send_cmd(port2, "metadata")
+                m2 = json.loads(r)
+                check("profile17.metadata", m2.get("os_version") == "17.4"
+                      and m2.get("os_build") == "21E219" and m2.get("exploited") is True,
+                      "os=%s build=%s" % (m2.get("os_version"), m2.get("os_build")))
             else:
                 check("profile17.status", False, "simulator(profile=17.4) not listening")
         finally:

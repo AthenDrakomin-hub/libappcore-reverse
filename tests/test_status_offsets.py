@@ -228,10 +228,47 @@ def main():
           "selftest 签名缺 profile 形参")
     check("checks = selftest(args.root, args.upload_base or None, args.profile or None)" in sim,
           "main 未把 --profile 传给 selftest")
+    # ---- 3c. 第 32 轮：metadata 的 os_version / os_build 跟着 --profile 走动 ----
+    check("OS_VERSION_TABLE = {" in sim, "linux_simulator.py 缺 OS_VERSION_TABLE（第 32 轮）")
+    check('"15": ("15.4.1", "19E258"),' in sim,
+          "OS_VERSION_TABLE 缺默认档 15 → (15.4.1, 19E258)")
+    check('"17": ("17.4", "21E219"),' in sim, "OS_VERSION_TABLE 缺 17 档")
+    check('"26": ("26.0", "23A344"),' in sim, "OS_VERSION_TABLE 缺 26 档")
+    check("def resolve_os_profile(profile=None):" in sim, "缺 resolve_os_profile")
+    check("def resolve_os_version(profile=None):" in sim, "缺 resolve_os_version")
+    check("def resolve_os_build(profile=None):" in sim, "缺 resolve_os_build")
+    check("return OS_VERSION_TABLE[resolve_offset_profile(profile)]" in sim,
+          "resolve_os_profile 未走 resolve_offset_profile 归一")
+    check("def collect_metadata(root, profile=None):" in sim,
+          "collect_metadata 缺 profile 形参（第 32 轮）")
+    check("def collect_metadata(root):" not in sim,
+          "collect_metadata 仍残留无 profile 版本")
+    check("os_version, os_build = resolve_os_profile(profile)" in sim,
+          "collect_metadata 未走 resolve_os_profile")
+    check('"os_version": "15.4.1",' not in sim,
+          "collect_metadata 仍残留恒定的 os_version 字面量（第 32 轮应走表）")
+    check('"os_build": "19E258",' not in sim,
+          "collect_metadata 仍残留恒定的 os_build 字面量（第 32 轮应走表）")
+    check("def do_upload(root, upload_base, type_, profile=None):" in sim,
+          "do_upload 缺 profile 形参（第 32 轮）")
+    check('send("metadata", "metadata.json", collect_metadata(root, profile))' in sim,
+          "do_upload 的 metadata 采集未透传 profile")
+    check("conn.sendall(collect_metadata(self.root, self.profile).encode())" in sim,
+          "_handle 的 metadata 命令未透传 self.profile")
+    check("do_upload(self.root, self.upload_base, type_," in sim
+          and "self.profile)," in sim,
+          "_handle 的 upload 命令未透传 self.profile")
+    check("meta = collect_metadata(root, profile)" in sim,
+          "selftest 的 metadata 采集未透传 profile")
+    check('add("metadata", mj.get("exploited") is True' in sim,
+          "selftest 的 metadata 检查应带 os_version/os_build 一致性")
+
     # PROTOCOL §1.3 取值对照
     check("iOS 主版本" in proto and "17 / 18 / 26" in proto,
           "PROTOCOL 缺 iOS 主版本 → 三段取值对照表")
     check("--profile" in proto, "PROTOCOL 缺 simulator --profile 说明")
+    check("os_version" in proto and "17.4" in proto,
+          "PROTOCOL 缺 metadata os_version 随 --profile 变动的说明（第 32 轮）")
 
     # ---- 4. simulator 测试断言 ----
     check('r == "exploited offsets=19/19 sample=0/80 runtime=0"' in simtest,
@@ -244,6 +281,10 @@ def main():
           "test_1337_simulator.py 缺 --profile 17.4 的 version 断言（第 28 轮）")
     check('_L.resolve_offset_profile("17.4") == "17"' in simtest,
           "test_1337_simulator.py 缺 resolve_offset_profile 表驱动断言")
+    check('_L.resolve_os_version("17.4") == "17.4"' in simtest,
+          "test_1337_simulator.py 缺 resolve_os_version 表驱动断言（第 32 轮）")
+    check('check("profile17.metadata"' in simtest,
+          "test_1337_simulator.py 缺 profile17.metadata 端到端断言（第 32 轮）")
 
     # ---- 5. PROTOCOL 契约 ----
     for row in ("| `status` | 无 |", "| `version` | 无 |"):

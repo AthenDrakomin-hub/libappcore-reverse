@@ -70,6 +70,13 @@
 > `sim/linux_simulator.py` 用 `--profile <iOS 主版本>` 复现该对照：
 > `serve|selftest --profile 17.4` → `offsets=0/19 sample=0/80 runtime=1`；
 > 缺省 / `--profile 15` → `offsets=19/19 sample=0/80 runtime=0`（第 28 轮）。
+>
+> 第 32 轮：`metadata` 的 `os_version` / `os_build` 也按同一 `--profile` 主版本取值
+> （`resolve_os_profile` → `OS_VERSION_TABLE`）：缺省 / `15` → `os_version=15.4.1` + `os_build=19E258`；
+> `--profile 17.4` → `os_version=17.4` + `os_build=21E219`；`18` → `18.2` / `22C152`；`26` → `26.0` / `23A344`；
+> 11–14 / 16 各有一条（见 `OS_VERSION_TABLE`）；未知主版本同 `offsets` 表回落 `15` 档。
+> `metadata` 的 8 个字段契约不变（`product` / `hardware` / `os_version` / `os_build` / `udid` / `serial` /
+> `device_name` / `locale` / `timezone` / `jailbroken_paths` / `exploited` / `sim_root`）。
 
 ### 1.4 数据传输
 
