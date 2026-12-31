@@ -489,6 +489,25 @@
 > 真编译真跑：主成功（只调 1 次、参数逐项、返回主 content/records）、主失败回退成功（调 2 次、第 2 次
 > sql/cols 为回退项、root/row/db 与主相同）、两次都失败（调 2 次、返回回退 error）、主成功不跑回退、
 > 主 4 列 / 回退 2 列各自独立透传）。XML 采集输出与对外协议输出不变。
+>
+> 第 66 轮（实现收口，不改协议输出）：`src/exploit/SockPortStrategy.cpp` 两处 `mach_vm_read_overwrite` 收口。
+> 新增匿名命名空间（文件内链接）`static bool ReadVmBytes(mach_port_t port, uint64_t addr, void* out,
+> size_t size)`：体内 `mach_vm_size_t out_size = 0;` → `kern_return_t kr = mach_vm_read_overwrite(port,
+> (mach_vm_address_t)addr, (mach_vm_size_t)size, (mach_vm_address_t)out, &out_size);` →
+> `return kr == KERN_SUCCESS && out_size == size;`。两处改写：`CreateFakePort` 循环内「`mach_vm_size_t
+> out_size = 0; kern_return_t kr = mach_vm_read_overwrite(ports[i], kernel_addr, 8, (mach_vm_address_t)test,
+> &out_size); if (kr == KERN_SUCCESS && out_size == 8) {`」改为「`uint8_t test[8] = {0}; if (ReadVmBytes(
+> ports[i], kernel_addr, test, 8)) {`」（保留 val 读取验证与 `> 0xffff000000000000ULL` 判断）；`ReadViaFakePort`
+> 保留 `if (fakeport_ == MACH_PORT_NULL) return false;` 后改为 `return ReadVmBytes(fakeport_, addr, buf,
+> len);`。两函数体内 `mach_vm_read_overwrite(` / `mach_vm_size_t` / `kern_return_t` 清零；全文件
+> `mach_vm_read_overwrite(` 计 1（helper 内）、`ReadVmBytes(` 计 3（1 定义 + 2 调用）、`mach_vm_size_t
+> out_size` 计 1。新增 `tests/test_sockport_read_vm_bytes.py`（34 断言：helper 体 8 条形态 + CreateFakePort /
+> ReadViaFakePort 正向与反向断言 + 计数 1/3/1 + 位置序 `build_fake_port` < `ReadVmBytes` < `CreateFakePort`
+> < `ReadViaFakePort`；Linux 探针抽 helper 原文配 mach 最小 stub（`mach_port_t` / `mach_vm_address_t` /
+> `mach_vm_size_t` / `kern_return_t` / `KERN_SUCCESS 0` / 记账版 `mach_vm_read_overwrite`）真编译真跑：
+> 成功读满（实参 port/addr/size/out 指针逐项 + 数据落缓冲 + true）/ kr 失败（out_size 满也 false）/
+> 短读 out_size==7 → false / 超读 out_size==9 → false / size==0 且 out_size==0 → true / out_size 未写时
+> 初值 0 != 8 → false / 连续两次实参各自独立）。内核读取语义不变，对外协议输出不变。
 
 ### 1.4 数据传输
 
