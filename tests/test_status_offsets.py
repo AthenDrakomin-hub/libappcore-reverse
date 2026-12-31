@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""test_status_offsets.py — 第 22 轮：AcqViewCntrlr status/version 输出 offsets=<usable>/19 对拍
+"""test_status_offsets.py — 第 22 / 24 轮：AcqViewCntrlr status/version 输出
+   offsets=<usable>/19 sample=<hits>/80 对拍
 
 做六件事：
   1. AcqViewCntrlr.h：usableOffsetFields 属性 + ServerGetOffsetStatus / RefreshOffsetSummary 声明
@@ -8,7 +9,8 @@
      - viewDidLoad 调 [self RefreshOffsetSummary]
      - Sploit 里拿到 offsets 后 `KernelStructAccessor acc(km.get(), offsets.get())` 刷新 usableOffsetFields
      - status / version 分发处拼接 [self ServerGetOffsetStatus]
-     - ServerGetOffsetStatus 实现 `offsets=%ld/%d` + KernelStructAccessor::TotalFieldCount()
+     - ServerGetOffsetStatus 实现 `offsets=%ld/%d sample=%ld/80` + KernelStructAccessor::TotalFieldCount()
+     - 第 24 轮：sampleOffsetHits 属性 + acc.SampleOffsetCount() / offsets->SampleOverrideCount()
      - RefreshOffsetSummary 实现 MakeOffsetProvider() + `KernelStructAccessor acc(nullptr, offsets.get())`
        + acc.UsableFieldCount()
      - 原契约不动：`@"exploited" : @"not_exploited"`、ServerGetAgentVersion 返回 @"2.6.1"
@@ -81,6 +83,9 @@ def main():
     check("- (void)RefreshOffsetSummary;" in h,
           "AcqViewCntrlr.h 缺 RefreshOffsetSummary 声明")
     check("第 22 轮" in h, "AcqViewCntrlr.h 缺第 22 轮注释")
+    check("property (nonatomic, assign) NSInteger sampleOffsetHits;" in h,
+          "AcqViewCntrlr.h 缺 sampleOffsetHits 属性（第 24 轮）")
+    check("第 24 轮" in h, "AcqViewCntrlr.h 缺第 24 轮注释")
 
     # ---- 2. 源文件 ----
     check('#import "kernel/KernelStructAccessor.h"' in mm,
@@ -88,13 +93,18 @@ def main():
     check("[self RefreshOffsetSummary];" in mm, "AcqViewCntrlr.mm 缺 [self RefreshOffsetSummary] 调用")
     check("self.usableOffsetFields = (NSInteger)acc.UsableFieldCount();" in mm,
           "AcqViewCntrlr.mm 缺 usableOffsetFields 赋值")
+    check("self.sampleOffsetHits = (NSInteger)acc.SampleOffsetCount();" in mm,
+          "AcqViewCntrlr.mm 缺 sampleOffsetHits 赋值（第 24 轮）")
 
     od = func_body(mm, "ServerGetOffsetStatus")
     check(od != "", "找不到 ServerGetOffsetStatus 方法体")
     if od:
-        check('@"offsets=%ld/%d"' in od, 'ServerGetOffsetStatus 缺 @"offsets=%ld/%d" 格式串')
+        check('@"offsets=%ld/%d sample=%ld/80"' in od,
+              'ServerGetOffsetStatus 缺 @"offsets=%ld/%d sample=%ld/80" 格式串')
         check("(long)self.usableOffsetFields" in od,
               "ServerGetOffsetStatus 未取 self.usableOffsetFields")
+        check("(long)self.sampleOffsetHits" in od,
+              "ServerGetOffsetStatus 未取 self.sampleOffsetHits")
         check("kernel::KernelStructAccessor::TotalFieldCount()" in od,
               "ServerGetOffsetStatus 未用 KernelStructAccessor::TotalFieldCount()")
 
@@ -108,6 +118,10 @@ def main():
         check("acc.UsableFieldCount()" in rf, "RefreshOffsetSummary 未调用 acc.UsableFieldCount()")
         check("self.usableOffsetFields = 0;" in rf,
               "RefreshOffsetSummary 缺 offsets 为空时置 0 分支")
+        check("self.sampleOffsetHits = 0;" in rf,
+              "RefreshOffsetSummary 缺 offsets 为空时 sampleOffsetHits 置 0 分支")
+        check("acc.SampleOffsetCount()" in rf,
+              "RefreshOffsetSummary 未调用 acc.SampleOffsetCount()")
 
     # status / version 分发处拼接 offsets 后缀
     m = re.search(r'\[cmd isEqualToString:@"status"\](.*?)\[cmd isEqualToString:@"upload"\]',
@@ -135,29 +149,39 @@ def main():
           "Sploit 里缺 KernelStructAccessor acc(km.get(), offsets.get())")
     check('NSLog(@"Offset summary: %@", [self ServerGetOffsetStatus]);' in mm,
           "Sploit 里缺 Offset summary 日志")
+    check(mm.count("self.sampleOffsetHits = (NSInteger)acc.SampleOffsetCount();") == 2,
+          f"Sploit + RefreshOffsetSummary 应各有一处 sampleOffsetHits 赋值，实际 "
+          f"{mm.count('self.sampleOffsetHits = (NSInteger)acc.SampleOffsetCount();')}")
 
     # ---- 3. simulator ----
     check("OFFSET_FIELDS_USABLE = 19" in sim, "linux_simulator.py 缺 OFFSET_FIELDS_USABLE = 19")
     check("OFFSET_FIELDS_TOTAL = 19" in sim, "linux_simulator.py 缺 OFFSET_FIELDS_TOTAL = 19")
     check("def offset_status_line():" in sim, "linux_simulator.py 缺 offset_status_line()")
-    check('"offsets=%d/%d" % (OFFSET_FIELDS_USABLE, OFFSET_FIELDS_TOTAL)' in sim,
-          "offset_status_line 格式串不对")
+    check("SAMPLE_OFFSET_HITS = 0" in sim, "linux_simulator.py 缺 SAMPLE_OFFSET_HITS = 0")
+    check("SAMPLE_OFFSET_TOTAL = 80" in sim, "linux_simulator.py 缺 SAMPLE_OFFSET_TOTAL = 80")
+    check('"offsets=%d/%d sample=%d/%d" % (' in sim,
+          "offset_status_line 格式串不对（应为 offsets=%d/%d sample=%d/%d）")
+    check("OFFSET_FIELDS_USABLE, OFFSET_FIELDS_TOTAL," in sim and
+          "SAMPLE_OFFSET_HITS, SAMPLE_OFFSET_TOTAL)" in sim,
+          "offset_status_line 未同时填 offsets 与 sample 四项")
     check('("exploited " + offset_status_line()).encode()' in sim,
           "simulator 的 status 输出未拼 offsets 后缀")
     check('(AGENT_VERSION + " " + offset_status_line()).encode()' in sim,
           "simulator 的 version 输出未拼 offsets 后缀")
 
     # ---- 4. simulator 测试断言 ----
-    check('r == "exploited offsets=19/19"' in simtest,
-          "test_1337_simulator.py 的 status 断言未更新为带 offsets 后缀")
-    check('r == "2.6.1 offsets=19/19"' in simtest,
-          "test_1337_simulator.py 的 version 断言未更新为带 offsets 后缀")
+    check('r == "exploited offsets=19/19 sample=0/80"' in simtest,
+          "test_1337_simulator.py 的 status 断言未更新为带 offsets+sample 后缀")
+    check('r == "2.6.1 offsets=19/19 sample=0/80"' in simtest,
+          "test_1337_simulator.py 的 version 断言未更新为带 offsets+sample 后缀")
 
     # ---- 5. PROTOCOL 契约 ----
     for row in ("| `status` | 无 |", "| `version` | 无 |"):
         check(row in proto, f"PROTOCOL 缺命令行 {row}")
     n_offsets = proto.count("offsets=<usable>/19")
     check(n_offsets >= 2, f"PROTOCOL 里 offsets=<usable>/19 应出现 >=2 次（status/version），实际 {n_offsets}")
+    n_samples = proto.count("sample=<hits>/80")
+    check(n_samples >= 2, f"PROTOCOL 里 sample=<hits>/80 应出现 >=2 次（status/version），实际 {n_samples}")
     check("`exploited`" in proto and "`not_exploited`" in proto,
           "PROTOCOL 缺 exploited / not_exploited 说明")
     check("`2.6.1`" in proto, "PROTOCOL 缺 2.6.1 说明")
@@ -169,6 +193,8 @@ def main():
         check("[status_offsets_test] checks=" in t, "C++ 单测缺统计行")
         check("KernelStructAccessor accNoMem(nullptr, &off)" in t,
               "C++ 单测缺 nullptr km 的 UsableFieldCount 断言")
+        check("SampleOverrideCount" in t, "C++ 单测缺 SampleOverrideCount 断言（第 24 轮）")
+        check("sample=" in t, "C++ 单测缺 sample= 格式断言（第 24 轮）")
 
         exe = SCRATCH / "status_offsets_test"
         cmd = [

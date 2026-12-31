@@ -48,8 +48,8 @@
 | `filesystem` | 目标路径 (如 `/`) | tar.gz 二进制流 | 文件系统提取 |
 | `keychain` | 无 | XML 文本 | 钥匙串提取 |
 | `metadata` | 无 | JSON 文本 | 设备元数据 |
-| `status` | 无 | 纯文本 (`exploited` / `not_exploited`) + 空格 + `offsets=<usable>/19` | 设备状态 + 已解析偏移项数 |
-| `version` | 无 | 纯文本 (`2.6.1`) + 空格 + `offsets=<usable>/19` | Agent 版本 + 已解析偏移项数 |
+| `status` | 无 | 纯文本 (`exploited` / `not_exploited`) + 空格 + `offsets=<usable>/19` + 空格 + `sample=<hits>/80` | 设备状态 + 已解析偏移项数 |
+| `version` | 无 | 纯文本 (`2.6.1`) + 空格 + `offsets=<usable>/19` + 空格 + `sample=<hits>/80` | Agent 版本 + 已解析偏移项数 |
 | `upload` | 上传类型 (可选) | JSON 文本 | 触发远程上传到服务器 |
 | `memo` | 无 | XML 文本 | 备忘录提取 |
 | `sms` | 无 | XML 文本 | 短信提取 |

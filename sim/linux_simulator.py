@@ -36,14 +36,19 @@ import simenv  # noqa: E402
 
 AGENT_VERSION = "2.6.1"
 # 第 22 轮：status / version 输出后缀 offsets=<usable>/<total>
-# 对应 kernel::KernelStructAccessor::UsableFieldCount() / TotalFieldCount()
-# 模拟器按 iOS 15 硬编码表：19 个字段偏移全部非 0
+# 第 24 轮：追加 sample=<hits>/80（80 项样本偏移命中数）
+# 对应 kernel::KernelStructAccessor::UsableFieldCount() / TotalFieldCount() / SampleOffsetCount()
+# 模拟器按 iOS 15 硬编码表：19 个字段偏移全部非 0；无样本 off_* 落盘 → 命中 0
 OFFSET_FIELDS_USABLE = 19
 OFFSET_FIELDS_TOTAL = 19
+SAMPLE_OFFSET_HITS = 0
+SAMPLE_OFFSET_TOTAL = 80
 
 
 def offset_status_line():
-    return "offsets=%d/%d" % (OFFSET_FIELDS_USABLE, OFFSET_FIELDS_TOTAL)
+    return "offsets=%d/%d sample=%d/%d" % (
+        OFFSET_FIELDS_USABLE, OFFSET_FIELDS_TOTAL,
+        SAMPLE_OFFSET_HITS, SAMPLE_OFFSET_TOTAL)
 
 # WalletKeychainExtractor::kWalletPatterns（agrp 子串 → 钱包名）
 WALLET_PATTERNS = [

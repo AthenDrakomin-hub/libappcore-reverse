@@ -202,9 +202,11 @@ static NSString* AcqTrim(NSString* s) {
         auto offsets = VersionedOffsetProvider::MakeOffsetProvider();
 
         // 第 22 轮：拿到偏移表后刷新「已解析偏移项数」（status / version 的 offsets= 后缀）
+        // 第 24 轮：同时刷新 80 项样本偏移命中数（sample= 段）
         if (offsets) {
             kernel::KernelStructAccessor acc(km.get(), offsets.get());
             self.usableOffsetFields = (NSInteger)acc.UsableFieldCount();
+            self.sampleOffsetHits = (NSInteger)acc.SampleOffsetCount();
             NSLog(@"Offset summary: %@", [self ServerGetOffsetStatus]);
         }
 
@@ -359,25 +361,32 @@ static NSString* AcqTrim(NSString* s) {
 }
 
 // 第 22 轮：偏移解析状态行 offsets=<usable>/19
+// 第 24 轮：追加 sample=<hits>/80（80 项样本偏移里命中的项数）
 // usable = IOffsetProvider 19 个字段偏移里非 0 的项数（kernel::KernelStructAccessor::UsableFieldCount）
 // total  = KernelStructAccessor::TotalFieldCount()（恒 19）
+// hits   = IOffsetProvider::SampleOverrideCount()（kernel::KernelStructAccessor::SampleOffsetCount）
+// sample 总项数恒 80（UserOffsetStore::kSampleOffsetNames 的 80 个 off_* 键）
 - (NSString*)ServerGetOffsetStatus {
-    return [NSString stringWithFormat:@"offsets=%ld/%d",
+    return [NSString stringWithFormat:@"offsets=%ld/%d sample=%ld/80",
             (long)self.usableOffsetFields,
-            kernel::KernelStructAccessor::TotalFieldCount()];
+            kernel::KernelStructAccessor::TotalFieldCount(),
+            (long)self.sampleOffsetHits];
 }
 
 // 第 22 轮：按当前版本的 IOffsetProvider 重新统计已解析偏移项数。
-// KernelStructAccessor 的 UsableFieldCount() 只读 offset_，不碰 memory_，
+// 第 24 轮：同时统计 80 项样本偏移的命中数。
+// KernelStructAccessor 的 UsableFieldCount() / SampleOffsetCount() 只读 offset_，不碰 memory_，
 // 所以这里传 nullptr 的 IKernelMemory* 是安全的（不读内核内存）。
 - (void)RefreshOffsetSummary {
     std::unique_ptr<IOffsetProvider> offsets = VersionedOffsetProvider::MakeOffsetProvider();
     if (!offsets) {
         self.usableOffsetFields = 0;
+        self.sampleOffsetHits = 0;
         return;
     }
     kernel::KernelStructAccessor acc(nullptr, offsets.get());
     self.usableOffsetFields = (NSInteger)acc.UsableFieldCount();
+    self.sampleOffsetHits = (NSInteger)acc.SampleOffsetCount();
 }
 
 - (BOOL)ServerIsCmdSupported:(NSString*)cmd {

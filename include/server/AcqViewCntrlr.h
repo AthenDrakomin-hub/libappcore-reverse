@@ -27,6 +27,9 @@
 // 由 RefreshOffsetSummary 从 kernel::KernelStructAccessor::UsableFieldCount() 取回，
 // 在 status / version 输出里以 `offsets=<usable>/19` 暴露给训练端。
 @property (nonatomic, assign) NSInteger usableOffsetFields;
+// 第 24 轮：80 项样本偏移（lara.offset.off_*）里命中的项数（IOffsetProvider::SampleOverrideCount），
+// 在 status / version 输出的 `sample=<hits>/80` 段暴露给训练端。
+@property (nonatomic, assign) NSInteger sampleOffsetHits;
 
 // 视图加载
 - (void)viewDidLoad;
