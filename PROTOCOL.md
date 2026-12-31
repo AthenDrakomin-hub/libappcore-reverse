@@ -217,6 +217,18 @@
 > == `XpfOffsetField` 序）。`UsableFieldCount()` 改为 `if (off_ == nullptr) return 0;` +
 > `for (int i = 0; i < 19; i++) if ((off_->*(kFieldOffsetGetters[i]))() != 0) n++;`。
 > `off_ == nullptr` 守卫与「非 0 计数」口径不变；语义与返回值逐项不变。
+>
+> 第 50 轮（实现收口，不改协议输出）：`KernelStructAccessor::UcredGroups` / `SetUcredGroups`
+> （cr_groups 连续读/写，count 上限 16）原先各自写
+> `if (off_ == nullptr || out/groups == nullptr || count <= 0 || count > 16) return false;
+> uint32_t off = off_->UcredGroups(); if (off == 0 || ucred == 0) return false;`，本轮把
+> `off == nullptr / count 不在 (0,16] / ucred == 0` 三个守卫 + `off->UcredGroups()` 取偏移
+> 抽成 `KernelStructAccessor.cpp` 匿名命名空间
+> `inline uint32_t UcredGroupsOffsetFor(const IOffsetProvider* off, uint64_t ucred, int count)`
+> （任一条件不满足 → 0；否则返回 `off->UcredGroups()`）。两个函数改为
+> `if (out/groups == nullptr) return false; uint32_t off = UcredGroupsOffsetFor(off_, ucred, count);
+> if (off == 0) return false; return ReadBytes/WriteBytes(km_, ucred + off, ...);`。
+> 空指针判定先后次序略调（纯判定、无副作用），返回值与读写行为逐项不变。
 
 ### 1.4 数据传输
 

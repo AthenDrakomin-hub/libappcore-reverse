@@ -125,6 +125,14 @@ const FieldOffsetGetter kFieldOffsetGetters[19] = {
     &IOffsetProvider::IpcPortNSRequests,
     &IOffsetProvider::VMMapHdr,          &IOffsetProvider::VMMapEntryLink,
 };
+
+// ---- 第 50 轮：cr_groups 连续读写的公共守卫（UcredGroups / SetUcredGroups 共用）----
+//   off == nullptr / count 不在 (0,16] / ucred == 0 → 0（调用方早退 false，不下发读写）；
+//   否则返回 off->UcredGroups()（0 = 未解析 → 调用方同样早退 false）。
+inline uint32_t UcredGroupsOffsetFor(const IOffsetProvider* off, uint64_t ucred, int count) {
+    if (off == nullptr || count <= 0 || count > 16 || ucred == 0) return 0;
+    return off->UcredGroups();
+}
 } // namespace
 
 KernelStructAccessor::KernelStructAccessor(IKernelMemory* km, IOffsetProvider* off)
@@ -214,18 +222,20 @@ bool KernelStructAccessor::SetUcredSVUID(uint64_t ucred, uint32_t svuid) const {
 }
 
 // cr_groups[0..count)：连续 count 个 uint32（count 上限 16，见头文件）
+// 第 50 轮：off == nullptr / count 上下界 / ucred == 0 / 偏移 0 守卫收口到 UcredGroupsOffsetFor
 bool KernelStructAccessor::UcredGroups(uint64_t ucred, uint32_t* out, int count) const {
-    if (off_ == nullptr || out == nullptr || count <= 0 || count > 16) return false;
-    uint32_t off = off_->UcredGroups();
-    if (off == 0 || ucred == 0) return false;
+    if (out == nullptr) return false;
+    uint32_t off = UcredGroupsOffsetFor(off_, ucred, count);
+    if (off == 0) return false;
     return ReadBytes(km_, ucred + off, out, (size_t)count * sizeof(uint32_t));
 }
 
 // cr_groups[0..count) 连续写（count 上限 16，见头文件）
+// 第 50 轮：守卫走 UcredGroupsOffsetFor 共享骨架
 bool KernelStructAccessor::SetUcredGroups(uint64_t ucred, const uint32_t* groups, int count) const {
-    if (off_ == nullptr || groups == nullptr || count <= 0 || count > 16) return false;
-    uint32_t off = off_->UcredGroups();
-    if (off == 0 || ucred == 0) return false;
+    if (groups == nullptr) return false;
+    uint32_t off = UcredGroupsOffsetFor(off_, ucred, count);
+    if (off == 0) return false;
     return WriteBytes(km_, ucred + off, groups, (size_t)count * sizeof(uint32_t));
 }
 

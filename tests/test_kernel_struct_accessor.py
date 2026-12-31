@@ -105,7 +105,7 @@ def func_body(src, name):
 
 def free_func_body(src, name):
     """截取自由函数（可带 inline / bool 返回 / 前一行 template）的函数体。"""
-    m = re.search(r"^(?:inline\s+)?(?:bool|int|void|uint64_t|const\s+\w+\*?)\s+" +
+    m = re.search(r"^(?:inline\s+)?(?:bool|int|void|uint(?:32|64)_t|const\s+\w+\*?)\s+" +
                   re.escape(name) + r"\s*\(", src, re.M)
     if not m:
         return ""
@@ -232,12 +232,23 @@ def main():
         check("== (ssize_t)len" in wb, "WriteBytes 未校验写入字节数 == len")
 
     # UcredGroups 上限 16；SampleOffset 越界 80
+    # 第 50 轮：count 上下界 / ucred == 0 / 偏移 0 守卫收口到 UcredGroupsOffsetFor（两函数共用）
+    ug = free_func_body(cpp, "UcredGroupsOffsetFor")
+    check(ug != "", "KernelStructAccessor.cpp 缺 UcredGroupsOffsetFor 共享守卫（第 50 轮）")
+    check("count <= 0 || count > 16" in ug, "UcredGroupsOffsetFor 缺 count 上下界守卫")
+    check("ucred == 0" in ug, "UcredGroupsOffsetFor 缺 ucred == 0 守卫")
+    check("off->UcredGroups()" in ug, "UcredGroupsOffsetFor 未取 off->UcredGroups() 偏移")
     bg = func_body(cpp, "UcredGroups")
-    check("count <= 0 || count > 16" in bg, "UcredGroups 缺 count 上下界守卫")
+    check("UcredGroupsOffsetFor(off_, ucred, count)" in bg,
+          "UcredGroups 未走 UcredGroupsOffsetFor（第 50 轮）")
+    check("out == nullptr" in bg, "UcredGroups 缺空指针守卫")
+    check("count <= 0" not in bg, "UcredGroups 仍内联 count 守卫（第 50 轮应收口）")
     bgw = func_body(cpp, "SetUcredGroups")
-    check("count <= 0 || count > 16" in bgw, "SetUcredGroups 缺 count 上下界守卫")
+    check("UcredGroupsOffsetFor(off_, ucred, count)" in bgw,
+          "SetUcredGroups 未走 UcredGroupsOffsetFor（第 50 轮）")
     check("groups == nullptr" in bgw, "SetUcredGroups 缺空指针守卫")
     check("WriteBytes(" in bgw, "SetUcredGroups 未走 WriteBytes 统一写入口")
+    check("count <= 0" not in bgw, "SetUcredGroups 仍内联 count 守卫（第 50 轮应收口）")
     bs = func_body(cpp, "SampleOffset")
     check("idx < 0 || idx >= 80" in bs, "SampleOffset 缺 idx 越界守卫")
     check("SampleFieldFound(idx)" in bs and "SampleField(idx)" in bs,
