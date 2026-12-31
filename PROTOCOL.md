@@ -236,6 +236,17 @@
 > `FieldSampleIndex`）。`SampleIndexForField` 只返回 -1 或 0..79（`SampleIndexForField` 越界 →
 > -1；`SampleIndexForName` 上限 = 80 项），`idx >= 80` 恒假，去掉等价。`off_ == nullptr` 守卫与
 > `SampleFieldFound(idx) ? 1 : 0` 口径不变；语义与返回值逐项不变。
+>
+> 第 52 轮（实现收口，不改协议输出）：① `KernelStructAccessor::ReadSampleU64` / `ReadSampleU32` 原先写
+> `if (out == nullptr || base == 0) return false; return ReadAtOffset<T>(km_, base, SampleOffset(idx), out);`，
+> 前置守卫与 `ReadAtOffset<T>` 内 `if (out == nullptr || off == 0 || base == 0) return false;` 重复，
+> 本轮去掉冗余前置判断，两函数改为单行转发（`SampleOffset(idx)` 为纯 const 读、无副作用，
+> out/base 空判与偏移 0 / 未命中仍由模板与 `SampleOffset` 保证）；② 给第 49 轮的
+> `kFieldOffsetGetters[19]` 补编译期表长约束
+> `static_assert(sizeof(kFieldOffsetGetters) / sizeof(kFieldOffsetGetters[0]) == 19,
+> "kFieldOffsetGetters must have 19 entries (IOffsetProvider 19 offset getters)");`
+> （与 `TotalFieldCount() == 19` / IOffsetProvider 19 个偏移 getter 对齐，差 1 项即编译失败）。
+> 语义与返回值逐项不变。
 
 ### 1.4 数据传输
 

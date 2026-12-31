@@ -126,6 +126,11 @@ const FieldOffsetGetter kFieldOffsetGetters[19] = {
     &IOffsetProvider::VMMapHdr,          &IOffsetProvider::VMMapEntryLink,
 };
 
+// 第 52 轮：表长编译期约束 —— 与 TotalFieldCount() == 19 / IOffsetProvider 19 个
+//   偏移 getter 对齐（差 1 项即编译失败，避免表与 19 字段口径漂移）。
+static_assert(sizeof(kFieldOffsetGetters) / sizeof(kFieldOffsetGetters[0]) == 19,
+              "kFieldOffsetGetters must have 19 entries (IOffsetProvider 19 offset getters)");
+
 // ---- 第 50 轮：cr_groups 连续读写的公共守卫（UcredGroups / SetUcredGroups 共用）----
 //   off == nullptr / count 不在 (0,16] / ucred == 0 → 0（调用方早退 false，不下发读写）；
 //   否则返回 off->UcredGroups()（0 = 未解析 → 调用方同样早退 false）。
@@ -351,13 +356,13 @@ uint64_t KernelStructAccessor::SampleOffset(int idx) const {
 }
 
 // 第 41 轮：走 ReadAtOffset<T> 模板（SampleOffset(idx) == 0 → 模板内 off == 0 守卫）
+// 第 52 轮：`out == nullptr || base == 0` 与 ReadAtOffset 内守卫重复，去掉冗余前置判断直接转发
+//   （SampleOffset(idx) 为纯 const 读，无副作用；模板内 `out == nullptr || off == 0 || base == 0` 同判）
 bool KernelStructAccessor::ReadSampleU64(uint64_t base, int idx, uint64_t* out) const {
-    if (out == nullptr || base == 0) return false;
     return ReadAtOffset<uint64_t>(km_, base, SampleOffset(idx), out);
 }
 
 bool KernelStructAccessor::ReadSampleU32(uint64_t base, int idx, uint32_t* out) const {
-    if (out == nullptr || base == 0) return false;
     return ReadAtOffset<uint32_t>(km_, base, SampleOffset(idx), out);
 }
 

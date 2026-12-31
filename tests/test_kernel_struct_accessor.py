@@ -338,6 +338,18 @@ def main():
     check("WriteBytes(km_, ucred + off" in func_body(cpp, "SetUcredGroups"),
           "SetUcredGroups 应仍走 WriteBytes 连续写（第 44 轮）")
 
+    # ---- 3c. 第 52 轮：ReadSampleU64/U32 冗余守卫去除 + kFieldOffsetGetters 表长 static_assert ----
+    for fn, t in (("ReadSampleU64", "uint64_t"), ("ReadSampleU32", "uint32_t")):
+        b = func_body(cpp, fn)
+        check(f"ReadAtOffset<{t}>(km_, base, SampleOffset(idx), out)" in b,
+              f"{fn} 未走 ReadAtOffset<{t}> 转发（第 52 轮）")
+        check("out == nullptr" not in b and "base == 0" not in b,
+              f"{fn} 仍保留与 ReadAtOffset 重复的 out/base 前置守卫（第 52 轮）")
+    check("static_assert(sizeof(kFieldOffsetGetters) / sizeof(kFieldOffsetGetters[0]) == 19," in cpp,
+          "缺 kFieldOffsetGetters 表长 static_assert == 19（第 52 轮）")
+    check("kFieldOffsetGetters must have 19 entries" in cpp,
+          "static_assert 断言消息缺失（第 52 轮）")
+
     # ---- 4. 组合链路 ----
     bu = func_body(cpp, "UcredOfProc")
     check("ProcProcRO(proc, &proc_ro)" in bu and "ProcROUcred(proc_ro, &ucred)" in bu,
