@@ -43,6 +43,13 @@ set(SOURCES
     src/sample/CacheSync.m
     src/sample/ImgCache.m
     src/sample/MediaBridge.m
+    # 第 6 轮：按 recovered/*.h（objc class-dump）对齐的缺失类补齐
+    src/sample/MediaCore.m          # libMediaCore.dylib: PCLoadingRing/PCSplashVC/PCWebRootVC/PCWebNav/PCHostWindowHider
+    src/sample/UIOpserSvc.m         # libuiopsersvc: LKBoundHTTP/Legacy1516*/RemoteCall/RemotePointer/KeychainRemoteDumpResult/SDWebuiopser
+    src/sample/OpenBridges.m        # OPEN 主程序: VarCleanBridge/VariableBlurUIView/3 个 Picker Coordinator/UIDocumentPicker(OPEN)
+    src/sample/ShadowFilter.m       # ATHelper 内嵌 Shadow 路径过滤库（Shadow/ShadowRuleset/ShadowBackend/ShadowSettings）
+    src/sample/PartialZip.m         # libgrabkernel2 内嵌 libpartial（Partial 类，HTTP Range 读取远程 ZIP）
+    src/alert/GrantAlert.m          # ATHelper 内嵌 Grant Alert 库（GrantConfig/GrantViewController/GrantRootViewController）
 )
 
 # 头文件目录

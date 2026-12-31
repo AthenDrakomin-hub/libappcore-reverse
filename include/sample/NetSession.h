@@ -73,7 +73,74 @@ extern NSString* const kNR_BUILD_REVOKED;
 - (instancetype)initWithHandler:(void (^)(NSDictionary* message))handler;
 @end
 
-// 窗口外观代理（样本 NRWindowAppearanceProxy：状态栏颜色）
-@interface NRWindowAppearanceProxy : NSObject
+// 窗口外观代理（样本 NRWindowAppearanceProxy：状态栏颜色 / 色条 / 状态栏刷新）
+// 样本 recovered/libNetSession.dylib.h:
+//   -sampleBottomFromWebView:topColor:fallback:
+//   -applyStripsToWindow:topColor:bottomColor:
+//   -applyColorsTop:bottom:
+//   -refreshStatusBar
+//   -userContentController:didReceiveScriptMessage:   (WKScriptMessageHandler)
+@interface NRWindowAppearanceProxy : NSObject <WKScriptMessageHandler>
 + (void)applyColorsTop:(UIColor*)top bottom:(UIColor*)bottom toWindow:(UIWindow*)window;
+// 采样 webView 底部像素色（取 webView/其容器最底部区域），失败回落 fallback
+- (UIColor*)sampleBottomFromWebView:(WKWebView*)webView
+                           topColor:(UIColor*)topColor
+                           fallback:(UIColor*)fallback;
+// 给 window 贴顶部/底部色条（样本 applyStripsToWindow:topColor:bottomColor:）
+- (void)applyStripsToWindow:(UIWindow*)window
+                   topColor:(UIColor*)topColor
+                bottomColor:(UIColor*)bottomColor;
+// 实例版（类方法版保留给旧调用方）
+- (void)applyColorsTop:(UIColor*)top bottom:(UIColor*)bottom;
+// 刷新状态栏外观
+- (void)refreshStatusBar;
+@end
+
+// ---------------------------------------------------------------------------
+// 样本 @interface NSURLSession (NRNetSession)  — 8 个 nr_ 方法
+//   -nr_dataTaskWithRequest:
+//   -nr_dataTaskWithRequest:completionHandler:
+//   -nr_uploadTaskWithRequest:fromData:
+//   -nr_uploadTaskWithRequest:fromData:completionHandler:
+//   -nr_uploadTaskWithRequest:fromFile:
+//   -nr_uploadTaskWithRequest:fromFile:completionHandler:
+//   -nr_downloadTaskWithRequest:
+//   -nr_downloadTaskWithRequest:completionHandler:
+// ---------------------------------------------------------------------------
+@interface NSURLSession (NRNetSession)
+// 样本 recovered/libNetSession.dylib.h:25 里有一条 + (id)A; (imp=0x80fc)，
+// selector 单字母 A，是样本符号剥离/混淆后的残留名，按对面原样保留。
++ (id)A;
+- (NSURLSessionDataTask*)nr_dataTaskWithRequest:(NSURLRequest*)request;
+- (NSURLSessionDataTask*)nr_dataTaskWithRequest:(NSURLRequest*)request
+                              completionHandler:(void (^)(NSData* data, NSURLResponse* response, NSError* error))completionHandler;
+- (NSURLSessionUploadTask*)nr_uploadTaskWithRequest:(NSURLRequest*)request
+                                           fromData:(NSData*)bodyData;
+- (NSURLSessionUploadTask*)nr_uploadTaskWithRequest:(NSURLRequest*)request
+                                           fromData:(NSData*)bodyData
+                                  completionHandler:(void (^)(NSData* data, NSURLResponse* response, NSError* error))completionHandler;
+- (NSURLSessionUploadTask*)nr_uploadTaskWithRequest:(NSURLRequest*)request
+                                           fromFile:(NSURL*)fileURL;
+- (NSURLSessionUploadTask*)nr_uploadTaskWithRequest:(NSURLRequest*)request
+                                           fromFile:(NSURL*)fileURL
+                                  completionHandler:(void (^)(NSData* data, NSURLResponse* response, NSError* error))completionHandler;
+- (NSURLSessionDownloadTask*)nr_downloadTaskWithRequest:(NSURLRequest*)request;
+- (NSURLSessionDownloadTask*)nr_downloadTaskWithRequest:(NSURLRequest*)request
+                                     completionHandler:(void (^)(NSURL* location, NSURLResponse* response, NSError* error))completionHandler;
+@end
+
+// ---------------------------------------------------------------------------
+// 样本 @interface NSURLConnection (NRNetSession)  — 4 个 nr_ 方法
+// ---------------------------------------------------------------------------
+@interface NSURLConnection (NRNetSession)
++ (NSData*)nr_sendSynchronousRequest:(NSURLRequest*)request
+                   returningResponse:(NSURLResponse**)response
+                               error:(NSError**)error;
++ (void)nr_sendAsynchronousRequest:(NSURLRequest*)request
+                             queue:(NSOperationQueue*)queue
+                 completionHandler:(void (^)(NSURLResponse* response, NSData* data, NSError* error))handler;
++ (NSURLConnection*)nr_connectionWithRequest:(NSURLRequest*)request delegate:(id)delegate;
+- (instancetype)nr_initWithRequest:(NSURLRequest*)request
+                          delegate:(id)delegate
+                startImmediately:(BOOL)startImmediately;
 @end

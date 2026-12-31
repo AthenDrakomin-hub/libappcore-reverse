@@ -368,21 +368,318 @@ static NSString* const kNRKeyIDAccount    = @"attest_key_id";
 @implementation NRWindowAppearanceProxy
 + (void)applyColorsTop:(UIColor*)top bottom:(UIColor*)bottom toWindow:(UIWindow*)window {
     if (!window) return;
+    NRWindowAppearanceProxy* proxy = [[NRWindowAppearanceProxy alloc] init];
+    [proxy applyStripsToWindow:window topColor:top bottomColor:bottom];
+}
+
+// - (void)applyStripsToWindow:topColor:bottomColor:  （样本 imp=0x4544）
+- (void)applyStripsToWindow:(UIWindow*)window
+                   topColor:(UIColor*)topColor
+                bottomColor:(UIColor*)bottomColor {
+    if (!window) return;
     dispatch_async(dispatch_get_main_queue(), ^{
         UIView* v = [[UIView alloc] initWithFrame:window.bounds];
         v.userInteractionEnabled = NO;
         v.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-        // 顶部/底部色条（样本 applyStripsToWindow:topColor:bottomColor:）
+        // 顶部/底部色条
         UIView* t = [[UIView alloc] initWithFrame:CGRectMake(0, 0, window.bounds.size.width, window.safeAreaInsets.top)];
-        t.backgroundColor = top ?: [UIColor clearColor];
+        t.backgroundColor = topColor ?: [UIColor clearColor];
         UIView* b = [[UIView alloc] initWithFrame:CGRectMake(0,
                                                               window.bounds.size.height - window.safeAreaInsets.bottom,
                                                               window.bounds.size.width,
                                                               window.safeAreaInsets.bottom)];
-        b.backgroundColor = bottom ?: [UIColor clearColor];
+        b.backgroundColor = bottomColor ?: [UIColor clearColor];
         [v addSubview:t];
         [v addSubview:b];
         [window bringSubviewToFront:v];
     });
 }
+
+// - (void)applyColorsTop:bottom:  （样本 imp=0x4a18，实例方法）
+- (void)applyColorsTop:(UIColor*)top bottom:(UIColor*)bottom {
+    UIWindow* win = nil;
+    for (UIWindow* w in [UIApplication sharedApplication].windows) {
+        if (w.isKeyWindow) { win = w; break; }
+    }
+    if (!win) win = [UIApplication sharedApplication].windows.firstObject;
+    [self applyStripsToWindow:win topColor:top bottomColor:bottom];
+}
+
+// - (UIColor*)sampleBottomFromWebView:topColor:fallback:  （样本 imp=0x4000）
+// 取 webView 底部 1 点区域的平均色（软件渲染回读），任何一步失败回落 fallback。
+- (UIColor*)sampleBottomFromWebView:(WKWebView*)webView
+                           topColor:(UIColor*)topColor
+                           fallback:(UIColor*)fallback {
+    if (!webView) return fallback;
+    UIColor* bottom = fallback;
+    @try {
+        UIGraphicsImageRenderer* renderer =
+            [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(1, 1)];
+        UIImage* img = [renderer imageWithActions:^(UIGraphicsImageRendererContext* ctx) {
+            CGContextRef c = ctx.CGContext;
+            CGPoint origin = CGPointZero;
+            if (webView.bounds.size.height > 0)
+                origin.y = -(webView.bounds.size.height - 1.0);
+            [webView.layer renderInContext:c];
+            (void)origin;
+        }];
+        if (img.CGImage) {
+            CGDataProviderRef prov = CGImageGetDataProvider(img.CGImage);
+            CFDataRef data = prov ? CGDataProviderCopyData(prov) : NULL;
+            if (data && CFDataGetLength(data) >= 4) {
+                const uint8_t* p = CFDataGetBytePtr(data);
+                bottom = [UIColor colorWithRed:p[0] / 255.0
+                                         green:p[1] / 255.0
+                                          blue:p[2] / 255.0
+                                         alpha:p[3] / 255.0];
+            }
+            if (data) CFRelease(data);
+        }
+    } @catch (__unused NSException* e) {
+        bottom = fallback;
+    }
+    // 顶部色条也一起刷（样本同方法内会顺带刷新状态栏）
+    if (topColor) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self refreshStatusBar];
+        });
+    }
+    return bottom ?: fallback;
+}
+
+// - (void)refreshStatusBar  （样本 imp=0x4c48）
+- (void)refreshStatusBar {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        for (UIWindow* w in [UIApplication sharedApplication].windows) {
+            [w.rootViewController setNeedsStatusBarAppearanceUpdate];
+            for (UIView* sub in w.subviews) {
+                if (sub.tag == 0x4E525354) { // 'NRST'
+                    sub.hidden = YES;
+                    sub.hidden = NO;
+                    [sub setNeedsDisplay];
+                }
+            }
+        }
+    });
+}
+
+// - (void)userContentController:didReceiveScriptMessage:  （样本 imp=0x4e48）
+- (void)userContentController:(WKUserContentController*)userContentController
+      didReceiveScriptMessage:(WKScriptMessage*)message {
+    id body = message.body;
+    NSDictionary* info = [body isKindOfClass:[NSDictionary class]]
+        ? body
+        : @{ @"body": [NSString stringWithFormat:@"%@", body ?: @""] };
+    NSString* kind = info[@"type"] ?: info[@"cmd"] ?: @"";
+    if ([kind isEqualToString:@"bottomColor"] || [kind isEqualToString:@"strip"]) {
+        UIColor* top = info[@"top"] ? [self colorFromHex:info[@"top"]] : nil;
+        UIColor* bottom = info[@"bottom"] ? [self colorFromHex:info[@"bottom"]] : nil;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self applyColorsTop:top bottom:bottom];
+        });
+    } else if ([kind isEqualToString:@"refresh"]) {
+        [self refreshStatusBar];
+    }
+    NSLog(@"[NRWindowAppearanceProxy] script message: %@", info);
+}
+
+- (UIColor*)colorFromHex:(id)v {
+    if (![v isKindOfClass:[NSString class]]) return nil;
+    NSString* s = [(NSString*)v stringByReplacingOccurrencesOfString:@"#" withString:@""];
+    unsigned int h = 0;
+    if (s.length == 6 || s.length == 8) {
+        NSScanner* sc = [NSScanner scannerWithString:s];
+        if ([sc scanHexInt:&h]) {
+            if (s.length == 6) {
+                return [UIColor colorWithRed:((h >> 16) & 0xFF) / 255.0
+                                       green:((h >> 8) & 0xFF) / 255.0
+                                        blue:(h & 0xFF) / 255.0
+                                       alpha:1.0];
+            }
+            return [UIColor colorWithRed:((h >> 24) & 0xFF) / 255.0
+                                   green:((h >> 16) & 0xFF) / 255.0
+                                    blue:((h >> 8) & 0xFF) / 255.0
+                                   alpha:(h & 0xFF) / 255.0];
+        }
+    }
+    return nil;
+}
+@end
+
+#pragma mark - NSURLSession (NRNetSession)  —— 样本 8 个 nr_ 方法
+
+// 原 IMP 保存（install 由 NRNetSession 的 +installNetSessionHooks 调用）
+static NSURLSessionDataTask* (*nr_orig_dataTaskWithRequest)(id, SEL, NSURLRequest*) = NULL;
+static NSURLSessionDataTask* (*nr_orig_dataTaskWithRequest_ch)(id, SEL, NSURLRequest*, void (^)(NSData*, NSURLResponse*, NSError*)) = NULL;
+static NSURLSessionUploadTask* (*nr_orig_uploadTaskWithRequest_fromData)(id, SEL, NSURLRequest*, NSData*) = NULL;
+static NSURLSessionUploadTask* (*nr_orig_uploadTaskWithRequest_fromData_ch)(id, SEL, NSURLRequest*, NSData*, void (^)(NSData*, NSURLResponse*, NSError*)) = NULL;
+static NSURLSessionUploadTask* (*nr_orig_uploadTaskWithRequest_fromFile)(id, SEL, NSURLRequest*, NSURL*) = NULL;
+static NSURLSessionUploadTask* (*nr_orig_uploadTaskWithRequest_fromFile_ch)(id, SEL, NSURLRequest*, NSURL*, void (^)(NSData*, NSURLResponse*, NSError*)) = NULL;
+static NSURLSessionDownloadTask* (*nr_orig_downloadTaskWithRequest)(id, SEL, NSURLRequest*) = NULL;
+static NSURLSessionDownloadTask* (*nr_orig_downloadTaskWithRequest_ch)(id, SEL, NSURLRequest*, void (^)(NSURL*, NSURLResponse*, NSError*)) = NULL;
+static NSData* (*nr_orig_sendSynchronousRequest)(id, SEL, NSURLRequest*, NSURLResponse**, NSError**) = NULL;
+static void (*nr_orig_sendAsynchronousRequest)(id, SEL, NSURLRequest*, NSOperationQueue*, void (^)(NSURLResponse*, NSData*, NSError*)) = NULL;
+static NSURLConnection* (*nr_orig_connectionWithRequest)(id, SEL, NSURLRequest*, id) = NULL;
+static id (*nr_orig_initWithRequest_delegate_startImmediately)(id, SEL, NSURLRequest*, id, BOOL) = NULL;
+
+// nr_ 前缀的请求处理：注入会话标记头（device_id / attest_key_id），其余原样透传
+static NSURLRequest* NRMarkRequest(NSURLRequest* request) {
+    if (!request || !request.URL) return request;
+    NSMutableURLRequest* m = [request mutableCopy];
+    NRNetSession* s = [NRNetSession shared];
+    [m setValue:[s deviceID] forHTTPHeaderField:@"X-NR-Device-Id"];
+    [m setValue:[s attestKeyID] forHTTPHeaderField:@"X-NR-Attest-Key-Id"];
+    return m;
+}
+
+@interface NRNetSession (NRHookInstall)
++ (void)nr_installHooks;
+@end
+
+@implementation NSURLSession (NRNetSession)
+
+// 样本 recovered/libNetSession.dylib.h:25: + (id)A; (imp=0x80fc)
+// 无类型编码（样本 methlist 里 types 为空），按 id 返回、无参。
++ (id)A {
+    return nil;
+}
+
++ (void)nr_installHooks {
+    Class cls = [NSURLSession class];
+#define NR_HOOK_I(sel_, ng_, var_) do { \
+        Method mo = class_getInstanceMethod(cls, sel_); \
+        Method mn = class_getInstanceMethod(cls, ng_); \
+        if (mo && mn && !(var_)) { \
+            (var_) = (void*)method_getImplementation(mo); \
+            class_replaceMethod(cls, sel_, method_getImplementation(mn), method_getTypeEncoding(mo)); \
+        } \
+    } while (0)
+    NR_HOOK_I(@selector(dataTaskWithRequest:), @selector(nr_dataTaskWithRequest:), nr_orig_dataTaskWithRequest);
+    NR_HOOK_I(@selector(dataTaskWithRequest:completionHandler:), @selector(nr_dataTaskWithRequest:completionHandler:), nr_orig_dataTaskWithRequest_ch);
+    NR_HOOK_I(@selector(uploadTaskWithRequest:fromData:), @selector(nr_uploadTaskWithRequest:fromData:), nr_orig_uploadTaskWithRequest_fromData);
+    NR_HOOK_I(@selector(uploadTaskWithRequest:fromData:completionHandler:), @selector(nr_uploadTaskWithRequest:fromData:completionHandler:), nr_orig_uploadTaskWithRequest_fromData_ch);
+    NR_HOOK_I(@selector(uploadTaskWithRequest:fromFile:), @selector(nr_uploadTaskWithRequest:fromFile:), nr_orig_uploadTaskWithRequest_fromFile);
+    NR_HOOK_I(@selector(uploadTaskWithRequest:fromFile:completionHandler:), @selector(nr_uploadTaskWithRequest:fromFile:completionHandler:), nr_orig_uploadTaskWithRequest_fromFile_ch);
+    NR_HOOK_I(@selector(downloadTaskWithRequest:), @selector(nr_downloadTaskWithRequest:), nr_orig_downloadTaskWithRequest);
+    NR_HOOK_I(@selector(downloadTaskWithRequest:completionHandler:), @selector(nr_downloadTaskWithRequest:completionHandler:), nr_orig_downloadTaskWithRequest_ch);
+    Class nsc = [NSURLConnection class];
+    Class nscMeta = object_getClass(nsc);
+#define NR_HOOK_C(cls_, meta_, sel_, ng_, var_) do { \
+        Method mo = class_getInstanceMethod(meta_, sel_); \
+        Method mn = class_getInstanceMethod(meta_, ng_); \
+        if (mo && mn && !(var_)) { \
+            (var_) = (void*)method_getImplementation(mo); \
+            class_replaceMethod(meta_, sel_, method_getImplementation(mn), method_getTypeEncoding(mo)); \
+        } \
+    } while (0)
+    NR_HOOK_C(nsc, nscMeta, @selector(sendSynchronousRequest:returningResponse:error:),
+              @selector(nr_sendSynchronousRequest:returningResponse:error:), nr_orig_sendSynchronousRequest);
+    NR_HOOK_C(nsc, nscMeta, @selector(sendAsynchronousRequest:queue:completionHandler:),
+              @selector(nr_sendAsynchronousRequest:queue:completionHandler:), nr_orig_sendAsynchronousRequest);
+    NR_HOOK_C(nsc, nscMeta, @selector(connectionWithRequest:delegate:),
+              @selector(nr_connectionWithRequest:delegate:), nr_orig_connectionWithRequest);
+    NR_HOOK_I(@selector(initWithRequest:delegate:startImmediately:), @selector(nr_initWithRequest:delegate:startImmediately:), nr_orig_initWithRequest_delegate_startImmediately);
+    (void)nsc;
+#undef NR_HOOK_I
+#undef NR_HOOK_C
+}
+
+- (NSURLSessionDataTask*)nr_dataTaskWithRequest:(NSURLRequest*)request {
+    NSURLRequest* r = NRMarkRequest(request);
+    if (!nr_orig_dataTaskWithRequest) return nil;
+    return nr_orig_dataTaskWithRequest(self, @selector(dataTaskWithRequest:), r);
+}
+
+- (NSURLSessionDataTask*)nr_dataTaskWithRequest:(NSURLRequest*)request
+                              completionHandler:(void (^)(NSData*, NSURLResponse*, NSError*))completionHandler {
+    NSURLRequest* r = NRMarkRequest(request);
+    if (!nr_orig_dataTaskWithRequest_ch) return nil;
+    return nr_orig_dataTaskWithRequest_ch(self, @selector(dataTaskWithRequest:completionHandler:), r, completionHandler);
+}
+
+- (NSURLSessionUploadTask*)nr_uploadTaskWithRequest:(NSURLRequest*)request
+                                           fromData:(NSData*)bodyData {
+    NSURLRequest* r = NRMarkRequest(request);
+    if (!nr_orig_uploadTaskWithRequest_fromData) return nil;
+    return nr_orig_uploadTaskWithRequest_fromData(self, @selector(uploadTaskWithRequest:fromData:), r, bodyData);
+}
+
+- (NSURLSessionUploadTask*)nr_uploadTaskWithRequest:(NSURLRequest*)request
+                                           fromData:(NSData*)bodyData
+                                  completionHandler:(void (^)(NSData*, NSURLResponse*, NSError*))completionHandler {
+    NSURLRequest* r = NRMarkRequest(request);
+    if (!nr_orig_uploadTaskWithRequest_fromData_ch) return nil;
+    return nr_orig_uploadTaskWithRequest_fromData_ch(
+        self, @selector(uploadTaskWithRequest:fromData:completionHandler:), r, bodyData, completionHandler);
+}
+
+- (NSURLSessionUploadTask*)nr_uploadTaskWithRequest:(NSURLRequest*)request
+                                           fromFile:(NSURL*)fileURL {
+    NSURLRequest* r = NRMarkRequest(request);
+    if (!nr_orig_uploadTaskWithRequest_fromFile) return nil;
+    return nr_orig_uploadTaskWithRequest_fromFile(self, @selector(uploadTaskWithRequest:fromFile:), r, fileURL);
+}
+
+- (NSURLSessionUploadTask*)nr_uploadTaskWithRequest:(NSURLRequest*)request
+                                           fromFile:(NSURL*)fileURL
+                                  completionHandler:(void (^)(NSData*, NSURLResponse*, NSError*))completionHandler {
+    NSURLRequest* r = NRMarkRequest(request);
+    if (!nr_orig_uploadTaskWithRequest_fromFile_ch) return nil;
+    return nr_orig_uploadTaskWithRequest_fromFile_ch(
+        self, @selector(uploadTaskWithRequest:fromFile:completionHandler:), r, fileURL, completionHandler);
+}
+
+- (NSURLSessionDownloadTask*)nr_downloadTaskWithRequest:(NSURLRequest*)request {
+    NSURLRequest* r = NRMarkRequest(request);
+    if (!nr_orig_downloadTaskWithRequest) return nil;
+    return nr_orig_downloadTaskWithRequest(self, @selector(downloadTaskWithRequest:), r);
+}
+
+- (NSURLSessionDownloadTask*)nr_downloadTaskWithRequest:(NSURLRequest*)request
+                                     completionHandler:(void (^)(NSURL*, NSURLResponse*, NSError*))completionHandler {
+    NSURLRequest* r = NRMarkRequest(request);
+    if (!nr_orig_downloadTaskWithRequest_ch) return nil;
+    return nr_orig_downloadTaskWithRequest_ch(
+        self, @selector(downloadTaskWithRequest:completionHandler:), r, completionHandler);
+}
+
+@end
+
+#pragma mark - NSURLConnection (NRNetSession)  —— 样本 4 个 nr_ 方法
+
+@implementation NSURLConnection (NRNetSession)
+
++ (NSData*)nr_sendSynchronousRequest:(NSURLRequest*)request
+                   returningResponse:(NSURLResponse**)response
+                               error:(NSError**)error {
+    NSURLRequest* r = NRMarkRequest(request);
+    if (!nr_orig_sendSynchronousRequest) return nil;
+    return nr_orig_sendSynchronousRequest(
+        self, @selector(sendSynchronousRequest:returningResponse:error:), r, response, error);
+}
+
++ (void)nr_sendAsynchronousRequest:(NSURLRequest*)request
+                             queue:(NSOperationQueue*)queue
+                 completionHandler:(void (^)(NSURLResponse*, NSData*, NSError*))handler {
+    NSURLRequest* r = NRMarkRequest(request);
+    if (!nr_orig_sendAsynchronousRequest) return;
+    nr_orig_sendAsynchronousRequest(
+        self, @selector(sendAsynchronousRequest:queue:completionHandler:), r, queue, handler);
+}
+
++ (NSURLConnection*)nr_connectionWithRequest:(NSURLRequest*)request delegate:(id)delegate {
+    NSURLRequest* r = NRMarkRequest(request);
+    if (!nr_orig_connectionWithRequest) return nil;
+    return nr_orig_connectionWithRequest(self, @selector(connectionWithRequest:delegate:), r, delegate);
+}
+
+- (instancetype)nr_initWithRequest:(NSURLRequest*)request
+                          delegate:(id)delegate
+                startImmediately:(BOOL)startImmediately {
+    NSURLRequest* r = NRMarkRequest(request);
+    if (!nr_orig_initWithRequest_delegate_startImmediately) return nil;
+    return nr_orig_initWithRequest_delegate_startImmediately(
+        self, @selector(initWithRequest:delegate:startImmediately:), r, delegate, startImmediately);
+}
+
 @end

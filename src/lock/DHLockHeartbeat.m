@@ -278,4 +278,30 @@ static NSString* DHLockLoadDeviceIdFromKeychain(void) {
     completionHandler(NSURLSessionAuthChallengePerformDefaultHandling, nil);
 }
 
+#pragma mark - NSURLSessionTaskDelegate（样本 36ca0ba29f16.dylib 唯一方法）
+
+// - (void)URLSession:task:willPerformHTTPRedirection:newRequest:completionHandler:
+// 样本 imp=0x4000 types=v56@0:8@16@24@32@40@?48
+// 行为：跟踪重定向（允许继续），把 3xx 目标记到 lastMessage 里，避免心跳被重定向到未知域后丢失。
+- (void)URLSession:(NSURLSession*)session
+              task:(NSURLSessionTask*)task
+willPerformHTTPRedirection:(NSHTTPURLResponse*)response
+        newRequest:(NSURLRequest*)request
+ completionHandler:(void (^)(NSURLRequest* _Nullable))completionHandler {
+    NSURL* from = task.originalRequest.URL;
+    NSURL* to = request.URL;
+    NSLog(@"[DHLockHeartbeat] redirect %@ -> %@ (status=%ld)",
+          from, to, (long)response.statusCode);
+    if (to.absoluteString.length > 0) {
+        self.lastMessage = [NSString stringWithFormat:@"redirect:%@", to.host ?: @""];
+    }
+    // 只跟随到 http/https；其它 scheme 拒绝（cancel）
+    NSString* scheme = to.scheme.lowercaseString ?: @"";
+    if ([scheme isEqualToString:@"http"] || [scheme isEqualToString:@"https"]) {
+        completionHandler(request);
+    } else {
+        completionHandler(nil);
+    }
+}
+
 @end

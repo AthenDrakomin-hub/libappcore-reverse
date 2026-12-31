@@ -28,11 +28,26 @@ typedef NS_ENUM(NSInteger, MCMContainerPart) {
 @property (nonatomic, readonly) NSURL* rootPath;          // 容器根路径
 @property (nonatomic, readonly) BOOL active;
 
-// 创建租约
+// 样本属性（recovered/libuiopsersvc.h MCMLease）:
+@property (nonatomic, assign) BOOL groupIdentifier;   // 是否 group 容器
+@property (nonatomic, assign) BOOL tokenPresent;      // 是否拿到 token
+@property (nonatomic, assign) BOOL activated;         // 是否已激活（= 原 active）
+
+// 创建租约（样本 2 个类方法）
+//   +leaseForClass:identifier:group:part:flags:error:
 + (instancetype)leaseForClass:(MCMContainerClass)cls
                    identifier:(NSString*)identifier
                         group:(NSString*)group
                          part:(MCMContainerPart)part
+                        flags:(uint32_t)flags
+                        error:(NSError**)error;
+
+//   +leaseForClass:identifier:group:part:partDomain:flags:error:   （带 partDomain）
++ (instancetype)leaseForClass:(MCMContainerClass)cls
+                   identifier:(NSString*)identifier
+                        group:(NSString*)group
+                         part:(MCMContainerPart)part
+                   partDomain:(uint64_t)partDomain
                         flags:(uint32_t)flags
                         error:(NSError**)error;
 
@@ -41,6 +56,9 @@ typedef NS_ENUM(NSInteger, MCMContainerPart) {
 
 // 取消激活
 - (void)invalidate;
+
+// 样本 recovered/libuiopsersvc.h MCMLease 有 -dealloc（imp 见 dump）
+- (void)dealloc;
 
 @end
 

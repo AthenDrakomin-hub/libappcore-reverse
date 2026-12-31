@@ -47,6 +47,21 @@
     return [[MCMLease alloc] initWithClass:cls identifier:identifier group:group part:part flags:flags];
 }
 
+// 样本：+leaseForClass:identifier:group:part:partDomain:flags:error:  （imp=0x32f5c）
++ (instancetype)leaseForClass:(MCMContainerClass)cls
+                   identifier:(NSString*)identifier
+                        group:(NSString*)group
+                         part:(MCMContainerPart)part
+                   partDomain:(uint64_t)partDomain
+                        flags:(uint32_t)flags
+                        error:(NSError**)error {
+    MCMLease* lease = [[MCMLease alloc] initWithClass:cls identifier:identifier
+                                                group:group part:part flags:flags];
+    lease.groupIdentifier = (group.length > 0);
+    lease.tokenPresent = (group.length > 0) && (partDomain != 0 || part == MCMContainerPartShared);
+    return lease;
+}
+
 - (BOOL)activate:(NSError**)error {
     // 激活租约: 通过 MCM 守护进程获取容器访问权限
     // 真实实现需要与 com.apple.mobilecontainermanager 通信
@@ -71,6 +86,15 @@
 - (void)invalidate {
     _active = NO;
     NSLog(@"MCMLease invalidated: %@", _identifier);
+}
+
+// 样本 MCMLease 有 -dealloc（recovered/libuiopsersvc.h）
+- (void)dealloc {
+    if (_active) {
+        [self invalidate];
+    }
+    _identifier = nil;
+    _rootPath = nil;
 }
 
 @end
