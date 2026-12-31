@@ -42,6 +42,15 @@ typedef struct __attribute__((packed)) _zip_local_file_header {
     uint16_t extraFieldLength;
 } zip_local_file_header; // 30 bytes
 
+// 第 84 轮：_fetchFileHeader: 与 _fetchCompressedFile:error: 两处逐字同形的 4 行本地文件头读取块
+// （if (!local) return nil; / zip_local_file_header lh; / memcpy(&lh, local.bytes, sizeof(lh)); / 签名比较）
+// → 收口为文件内 static 函数 LPReadLocalHeader（1 = 有效 / 0 = local 为空 / -1 = 签名非法）。
+static int LPReadLocalHeader(NSData* local, zip_local_file_header* out) {
+    if (!local) return 0;
+    memcpy(out, local.bytes, sizeof(*out));
+    return out->signature == ZIP_LOCAL_FILE_HEADER_SIG ? 1 : -1;
+}
+
 @interface Partial () {
     NSURL* _url;
     NSURLSession* _session;
@@ -346,10 +355,10 @@ typedef struct __attribute__((packed)) _zip_local_file_header {
 - (id)_fetchFileHeader:(const zip_central_directory_file_header*)header {
     if (!header) return nil;
     NSData* local = [self _getBytesInRange:NSMakeRange(header->localHeaderOffset, 30) error:nil];
-    if (!local) return nil;
     zip_local_file_header lh;
-    memcpy(&lh, local.bytes, sizeof(lh));
-    if (lh.signature != ZIP_LOCAL_FILE_HEADER_SIG) {
+    int lhr = LPReadLocalHeader(local, &lh);
+    if (lhr == 0) return nil;
+    if (lhr < 0) {
         NSLog(@"Local file header signature is invalid! Expected %x, got %x",
               ZIP_LOCAL_FILE_HEADER_SIG, lh.signature);
         return nil;
@@ -420,10 +429,10 @@ typedef struct __attribute__((packed)) _zip_local_file_header {
         return nil;
     }
     NSData* local = [self _getBytesInRange:NSMakeRange(header->localHeaderOffset, 30) error:error];
-    if (!local) return nil;
     zip_local_file_header lh;
-    memcpy(&lh, local.bytes, sizeof(lh));
-    if (lh.signature != ZIP_LOCAL_FILE_HEADER_SIG) {
+    int lhr = LPReadLocalHeader(local, &lh);
+    if (lhr == 0) return nil;
+    if (lhr < 0) {
         NSString* msg = [NSString stringWithFormat:
             @"Local file header signature is invalid! Expected %x, got %x",
             ZIP_LOCAL_FILE_HEADER_SIG, lh.signature];
