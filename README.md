@@ -157,6 +157,7 @@ python3 sim/linux_simulator.py wext pack <dir> <out.wext>     # libCacheSync 的
 | `sim/simenv.py` | 构造 notes.sqlite / sms.db / AddressBook.sqlitedb / locationd / 容器 / keychain-2.db（genp + v7 blob） |
 | `sim/linux_simulator.py` | 1337 服务端 12 命令 + upload 转发 + WExt + selftest |
 | `tests/test_1337_simulator.py` | 端到端测试（原始 socket 逐命令断言） |
+| `sim/tron_boundary.py` | 「助记词 → TRON 地址 → TRC-20 transfer → 离线签名」边界演示（纯标准库，selftest 通过）；样本不含链上能力，见 `reports/ios_version_and_trc20_boundary.md` |
 
 命令覆盖：`filesystem / keychain / metadata / status / version / upload / memo / sms / contacts / location / wallet / walletkc`。
 

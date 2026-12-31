@@ -35,7 +35,13 @@
 | CoreTrustBypass（独立） | `libxpf.dylib` / `libchoma.dylib` | iOS 15 – 16 | `update_load_commands_for_coretrust_bypass` |
 | grabkernel | `libgrabkernel2.dylib` | 随上述策略 | `grabkernel::FetchKernelcache(path)` |
 
-### 1.3 汇总：净覆盖 iOS 12.0 – 16.x
+### 1.3 汇总：仓库已复刻策略净覆盖 iOS 12.0 – 16.x
+
+> ⚠ 口径修正（2026-12-31）：这一区间是**本仓库 `src/exploit` 已复刻代码**的版本判定，
+> **不是样本的能力边界**。样本 `libuiopsersvc` 的 offsets 声明为 `iOS 15.0 - 26.0.x`
+> （`libuiopsersvc:1436`，含 17.3.1 / 26.0.1 的 build 白名单与 iOS 17/18/26 分支），
+> 详见 `reports/ios_version_and_trc20_boundary.md` §1。合并口径：12.0 – 26.0.x
+> （12–14 靠老策略，15–16 样本+仓库，17/18/26 仅样本、仓库未复刻）。
 
 ```
 iOS 12 ── sock_port
