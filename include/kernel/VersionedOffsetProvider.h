@@ -30,12 +30,9 @@ public:
     static std::unique_ptr<IOffsetProvider> SelectOffsetTable(int major_version);
 };
 
-// 各版本偏移表的声明（实现位于 VersionedOffsetProvider.cpp）
-class OffsetProvideriOS12;
-class OffsetProvideriOS13;
-class OffsetProvideriOS14;
-class OffsetProvideriOS15;
-class OffsetProvideriOS16;
+// 第 53 轮：原 OffsetProvideriOS12..16 五个类已合并为单表 kIosOffsetTables[]（5 项，
+//   iOS 12/13/14/15/16）+ 单一类 OffsetProviderStatic，二者都在
+//   VersionedOffsetProvider.cpp 的匿名命名空间内，不对外导出符号，故此处不再有前向声明。
 
 // iOS 17 / 18 / 26 —— 运行时解析占位表（数值为 0，须由 libxpf patchfinder 填充）
 class OffsetProviderRuntimeXpf;

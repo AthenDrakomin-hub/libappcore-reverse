@@ -22,189 +22,130 @@ static inline int sysctlbyname(const char* name, void* oldp, size_t* oldlenp, vo
 namespace kernel {
 
 // ============================================================================
-// iOS 15 偏移表 (基于 Dopamine libjailbreak, A12+)
+// 第 53 轮：iOS 12-16 硬编码偏移表收口为单表 kIosOffsetTables[] + 单一 provider 类
+//   原 5 个类（OffsetProvideriOS12..16）各 19 个单行 getter，共 95 个重复定义；
+//   这里合并成一张表 + 一个 OffsetProviderStatic，数值逐项照原（语义完全等价）。
+//   字段顺序 == IOffsetProvider.h 的 19 个虚函数声明顺序：
+//     ProcProcRO, ProcROUcred, ProcROTask, ProcPid, ProcListNext,
+//     UcredUID, UcredRUID, UcredSVUID, UcredGID, UcredGroups,
+//     LabelSandbox, LabelAMFI, TaskItkSpace, TaskVMMap,
+//     IpcPortKObject, IpcPortRights, IpcPortNSRequests, VMMapHdr, VMMapEntryLink
 // ============================================================================
-class OffsetProvideriOS15 : public IOffsetProvider {
+namespace {
+
+struct IosOffsetTable {
+    int major;
+    const char* label;
+    uint32_t proc_proc_ro;
+    uint32_t proc_ro_ucred;
+    uint32_t proc_ro_task;
+    uint32_t proc_pid;
+    uint32_t proc_list_next;
+    uint32_t ucred_uid;
+    uint32_t ucred_ruid;
+    uint32_t ucred_svuid;
+    uint32_t ucred_gid;
+    uint32_t ucred_groups;
+    uint32_t label_sandbox;
+    uint32_t label_amfi;
+    uint32_t task_itk_space;
+    uint32_t task_vmmap;
+    uint32_t ipc_port_kobject;
+    uint32_t ipc_port_rights;
+    uint32_t ipc_port_nsrequests;
+    uint32_t vmmap_hdr;
+    uint32_t vmmap_entry_link;
+};
+
+const IosOffsetTable kIosOffsetTables[] = {
+    // iOS 15 偏移表 (基于 Dopamine libjailbreak, A12+)
+    {15, "iOS 15.x", 0x20, 0x10, 0x18, 0x68, 0x08,
+     0x18, 0x1c, 0x20, 0x24, 0x28,
+     0x78, 0x80,
+     0x388, 0x28,
+     0x48, 0x18, 0x58,
+     0x10, 0x08},
+    // iOS 16 偏移表 (基于 Dopamine 2, A12+)
+    {16, "iOS 16.x", 0x20, 0x10, 0x18, 0x68, 0x08,
+     0x18, 0x1c, 0x20, 0x24, 0x28,
+     0x78, 0x80,
+     0x388, 0x28,
+     0x48, 0x18, 0x58,
+     0x10, 0x08},
+    // iOS 14 偏移表 (基于 Taurine/unc0ver)
+    {14, "iOS 14.x", 0x20, 0x10, 0x18, 0x60, 0x08,
+     0x18, 0x1c, 0x20, 0x24, 0x28,
+     0x78, 0x80,
+     0x380, 0x28,
+     0x40, 0x18, 0x50,
+     0x10, 0x08},
+    // iOS 13 偏移表 (基于 checkra1n/unc0ver)
+    {13, "iOS 13.x", 0x18, 0x10, 0x18, 0x60, 0x08,
+     0x18, 0x1c, 0x20, 0x24, 0x28,
+     0x78, 0x80,
+     0x380, 0x28,
+     0x40, 0x18, 0x50,
+     0x10, 0x08},
+    // iOS 12 偏移表 (基于 unc0ver/checkra1n)
+    {12, "iOS 12.x", 0x18, 0x10, 0x18, 0x60, 0x08,
+     0x18, 0x1c, 0x20, 0x24, 0x28,
+     0x78, 0x80,
+     0x380, 0x28,
+     0x40, 0x18, 0x50,
+     0x10, 0x08},
+};
+
+static_assert(sizeof(kIosOffsetTables) / sizeof(kIosOffsetTables[0]) == 5,
+              "kIosOffsetTables must have 5 entries (iOS 12/13/14/15/16)");
+
+const IosOffsetTable* IosTableForMajor(int major) {
+    for (int i = 0; i < (int)(sizeof(kIosOffsetTables) / sizeof(kIosOffsetTables[0])); i++) {
+        if (kIosOffsetTables[i].major == major) return &kIosOffsetTables[i];
+    }
+    return nullptr;
+}
+
+class OffsetProviderStatic : public IOffsetProvider {
 public:
-    uint32_t ProcProcRO() const override { return 0x20; }
-    uint32_t ProcROUcred() const override { return 0x10; }
-    uint32_t ProcROTask() const override { return 0x18; }
-    uint32_t ProcPid() const override { return 0x68; }
-    uint32_t ProcListNext() const override { return 0x08; }
+    explicit OffsetProviderStatic(const IosOffsetTable& t) : t_(t) {}
 
-    uint32_t UcredUID() const override { return 0x18; }
-    uint32_t UcredRUID() const override { return 0x1c; }
-    uint32_t UcredSVUID() const override { return 0x20; }
-    uint32_t UcredGID() const override { return 0x24; }
-    uint32_t UcredGroups() const override { return 0x28; }
-    uint32_t LabelSandbox() const override { return 0x78; }
-    uint32_t LabelAMFI() const override { return 0x80; }
+    uint32_t ProcProcRO() const override { return t_.proc_proc_ro; }
+    uint32_t ProcROUcred() const override { return t_.proc_ro_ucred; }
+    uint32_t ProcROTask() const override { return t_.proc_ro_task; }
+    uint32_t ProcPid() const override { return t_.proc_pid; }
+    uint32_t ProcListNext() const override { return t_.proc_list_next; }
 
-    uint32_t TaskItkSpace() const override { return 0x388; }
-    uint32_t TaskVMMap() const override { return 0x28; }
+    uint32_t UcredUID() const override { return t_.ucred_uid; }
+    uint32_t UcredRUID() const override { return t_.ucred_ruid; }
+    uint32_t UcredSVUID() const override { return t_.ucred_svuid; }
+    uint32_t UcredGID() const override { return t_.ucred_gid; }
+    uint32_t UcredGroups() const override { return t_.ucred_groups; }
+    uint32_t LabelSandbox() const override { return t_.label_sandbox; }
+    uint32_t LabelAMFI() const override { return t_.label_amfi; }
 
-    uint32_t IpcPortKObject() const override { return 0x48; }
-    uint32_t IpcPortRights() const override { return 0x18; }
-    uint32_t IpcPortNSRequests() const override { return 0x58; }
+    uint32_t TaskItkSpace() const override { return t_.task_itk_space; }
+    uint32_t TaskVMMap() const override { return t_.task_vmmap; }
 
-    uint32_t VMMapHdr() const override { return 0x10; }
-    uint32_t VMMapEntryLink() const override { return 0x08; }
+    uint32_t IpcPortKObject() const override { return t_.ipc_port_kobject; }
+    uint32_t IpcPortRights() const override { return t_.ipc_port_rights; }
+    uint32_t IpcPortNSRequests() const override { return t_.ipc_port_nsrequests; }
+
+    uint32_t VMMapHdr() const override { return t_.vmmap_hdr; }
+    uint32_t VMMapEntryLink() const override { return t_.vmmap_entry_link; }
 
     uint64_t KernelTextBase() const override { return 0; }  // 运行时确定
     uint64_t Allproc() const override { return 0; }         // 运行时确定
     uint64_t KernelSlide() const override { return 0; }     // 运行时确定
 
-    int MajorVersion() const override { return 15; }
-    const char* VersionString() const override { return "iOS 15.x"; }
+    int MajorVersion() const override { return t_.major; }
+    const char* VersionString() const override { return t_.label; }
+
+private:
+    const IosOffsetTable& t_;
 };
 
-// ============================================================================
-// iOS 16 偏移表 (基于 Dopamine 2, A12+)
-// ============================================================================
-class OffsetProvideriOS16 : public IOffsetProvider {
-public:
-    uint32_t ProcProcRO() const override { return 0x20; }
-    uint32_t ProcROUcred() const override { return 0x10; }
-    uint32_t ProcROTask() const override { return 0x18; }
-    uint32_t ProcPid() const override { return 0x68; }
-    uint32_t ProcListNext() const override { return 0x08; }
+} // namespace
 
-    uint32_t UcredUID() const override { return 0x18; }
-    uint32_t UcredRUID() const override { return 0x1c; }
-    uint32_t UcredSVUID() const override { return 0x20; }
-    uint32_t UcredGID() const override { return 0x24; }
-    uint32_t UcredGroups() const override { return 0x28; }
-    uint32_t LabelSandbox() const override { return 0x78; }
-    uint32_t LabelAMFI() const override { return 0x80; }
-
-    uint32_t TaskItkSpace() const override { return 0x388; }
-    uint32_t TaskVMMap() const override { return 0x28; }
-
-    uint32_t IpcPortKObject() const override { return 0x48; }
-    uint32_t IpcPortRights() const override { return 0x18; }
-    uint32_t IpcPortNSRequests() const override { return 0x58; }
-
-    uint32_t VMMapHdr() const override { return 0x10; }
-    uint32_t VMMapEntryLink() const override { return 0x08; }
-
-    uint64_t KernelTextBase() const override { return 0; }
-    uint64_t Allproc() const override { return 0; }
-    uint64_t KernelSlide() const override { return 0; }
-
-    int MajorVersion() const override { return 16; }
-    const char* VersionString() const override { return "iOS 16.x"; }
-};
-
-// ============================================================================
-// iOS 14 偏移表 (基于 Taurine/unc0ver)
-// ============================================================================
-class OffsetProvideriOS14 : public IOffsetProvider {
-public:
-    uint32_t ProcProcRO() const override { return 0x20; }
-    uint32_t ProcROUcred() const override { return 0x10; }
-    uint32_t ProcROTask() const override { return 0x18; }
-    uint32_t ProcPid() const override { return 0x60; }
-    uint32_t ProcListNext() const override { return 0x08; }
-
-    uint32_t UcredUID() const override { return 0x18; }
-    uint32_t UcredRUID() const override { return 0x1c; }
-    uint32_t UcredSVUID() const override { return 0x20; }
-    uint32_t UcredGID() const override { return 0x24; }
-    uint32_t UcredGroups() const override { return 0x28; }
-    uint32_t LabelSandbox() const override { return 0x78; }
-    uint32_t LabelAMFI() const override { return 0x80; }
-
-    uint32_t TaskItkSpace() const override { return 0x380; }
-    uint32_t TaskVMMap() const override { return 0x28; }
-
-    uint32_t IpcPortKObject() const override { return 0x40; }
-    uint32_t IpcPortRights() const override { return 0x18; }
-    uint32_t IpcPortNSRequests() const override { return 0x50; }
-
-    uint32_t VMMapHdr() const override { return 0x10; }
-    uint32_t VMMapEntryLink() const override { return 0x08; }
-
-    uint64_t KernelTextBase() const override { return 0; }
-    uint64_t Allproc() const override { return 0; }
-    uint64_t KernelSlide() const override { return 0; }
-
-    int MajorVersion() const override { return 14; }
-    const char* VersionString() const override { return "iOS 14.x"; }
-};
-
-// ============================================================================
-// iOS 13 偏移表 (基于 checkra1n/unc0ver)
-// ============================================================================
-class OffsetProvideriOS13 : public IOffsetProvider {
-public:
-    uint32_t ProcProcRO() const override { return 0x18; }
-    uint32_t ProcROUcred() const override { return 0x10; }
-    uint32_t ProcROTask() const override { return 0x18; }
-    uint32_t ProcPid() const override { return 0x60; }
-    uint32_t ProcListNext() const override { return 0x08; }
-
-    uint32_t UcredUID() const override { return 0x18; }
-    uint32_t UcredRUID() const override { return 0x1c; }
-    uint32_t UcredSVUID() const override { return 0x20; }
-    uint32_t UcredGID() const override { return 0x24; }
-    uint32_t UcredGroups() const override { return 0x28; }
-    uint32_t LabelSandbox() const override { return 0x78; }
-    uint32_t LabelAMFI() const override { return 0x80; }
-
-    uint32_t TaskItkSpace() const override { return 0x380; }
-    uint32_t TaskVMMap() const override { return 0x28; }
-
-    uint32_t IpcPortKObject() const override { return 0x40; }
-    uint32_t IpcPortRights() const override { return 0x18; }
-    uint32_t IpcPortNSRequests() const override { return 0x50; }
-
-    uint32_t VMMapHdr() const override { return 0x10; }
-    uint32_t VMMapEntryLink() const override { return 0x08; }
-
-    uint64_t KernelTextBase() const override { return 0; }
-    uint64_t Allproc() const override { return 0; }
-    uint64_t KernelSlide() const override { return 0; }
-
-    int MajorVersion() const override { return 13; }
-    const char* VersionString() const override { return "iOS 13.x"; }
-};
-
-// ============================================================================
-// iOS 12 偏移表 (基于 unc0ver/checkra1n)
-// ============================================================================
-class OffsetProvideriOS12 : public IOffsetProvider {
-public:
-    uint32_t ProcProcRO() const override { return 0x18; }
-    uint32_t ProcROUcred() const override { return 0x10; }
-    uint32_t ProcROTask() const override { return 0x18; }
-    uint32_t ProcPid() const override { return 0x60; }
-    uint32_t ProcListNext() const override { return 0x08; }
-
-    uint32_t UcredUID() const override { return 0x18; }
-    uint32_t UcredRUID() const override { return 0x1c; }
-    uint32_t UcredSVUID() const override { return 0x20; }
-    uint32_t UcredGID() const override { return 0x24; }
-    uint32_t UcredGroups() const override { return 0x28; }
-    uint32_t LabelSandbox() const override { return 0x78; }
-    uint32_t LabelAMFI() const override { return 0x80; }
-
-    uint32_t TaskItkSpace() const override { return 0x380; }
-    uint32_t TaskVMMap() const override { return 0x28; }
-
-    uint32_t IpcPortKObject() const override { return 0x40; }
-    uint32_t IpcPortRights() const override { return 0x18; }
-    uint32_t IpcPortNSRequests() const override { return 0x50; }
-
-    uint32_t VMMapHdr() const override { return 0x10; }
-    uint32_t VMMapEntryLink() const override { return 0x08; }
-
-    uint64_t KernelTextBase() const override { return 0; }
-    uint64_t Allproc() const override { return 0; }
-    uint64_t KernelSlide() const override { return 0; }
-
-    int MajorVersion() const override { return 12; }
-    const char* VersionString() const override { return "iOS 12.x"; }
-};
 
 // ============================================================================
 // iOS 17 / 18 / 26 运行时解析表
@@ -350,12 +291,11 @@ int VersionedOffsetProvider::DetectIOSVersion() {
 }
 
 std::unique_ptr<IOffsetProvider> VersionedOffsetProvider::SelectOffsetTable(int major_version) {
+    // 第 53 轮：12/13/14/15/16 走 kIosOffsetTables[] 表查（原 5 个 switch 分支）
+    if (const IosOffsetTable* t = IosTableForMajor(major_version)) {
+        return std::make_unique<OffsetProviderStatic>(*t);
+    }
     switch (major_version) {
-        case 12: return std::make_unique<OffsetProvideriOS12>();
-        case 13: return std::make_unique<OffsetProvideriOS13>();
-        case 14: return std::make_unique<OffsetProvideriOS14>();
-        case 15: return std::make_unique<OffsetProvideriOS15>();
-        case 16: return std::make_unique<OffsetProvideriOS16>();
         case 17:
         case 18:
         case 26:

@@ -247,6 +247,17 @@
 > "kFieldOffsetGetters must have 19 entries (IOffsetProvider 19 offset getters)");`
 > （与 `TotalFieldCount() == 19` / IOffsetProvider 19 个偏移 getter 对齐，差 1 项即编译失败）。
 > 语义与返回值逐项不变。
+>
+> 第 53 轮（实现收口，不改协议输出）：`VersionedOffsetProvider.cpp` 原 5 个静态偏移表类
+> （`OffsetProvideriOS12` / `13` / `14` / `15` / `16`，各 19 个单行 getter，共 95 个重复定义）
+> 收口为单表 `kIosOffsetTables[]`（5 项，字段顺序 == IOffsetProvider 19 个虚函数声明顺序）
+> + 单一 provider 类 `OffsetProviderStatic`（构造取 `const IosOffsetTable&`，19 个 getter 转发
+> `t_.<field>`，`KernelTextBase/Allproc/KernelSlide` 仍返回 0，`MajorVersion`/`VersionString`
+> 走 `t_.major` / `t_.label`）；`SelectOffsetTable` 的 12/13/14/15/16 五个 switch 分支改为
+> `IosTableForMajor(major_version)` 查表，17/18/26 的 `case` 与 RuntimeXpf 分支原样保留；
+> 新增 `static_assert(sizeof(kIosOffsetTables) / sizeof(kIosOffsetTables[0]) == 5, ...)`；
+> `VersionedOffsetProvider.h` 删掉五个已无定义的前向声明（类现在匿名命名空间内）。
+> 逐项数值与 `MajorVersion()/VersionString()` 返回值完全不变，对外协议输出不变。
 
 ### 1.4 数据传输
 

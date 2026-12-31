@@ -126,6 +126,74 @@ def main():
     check(re.search(r"case 26:", vop) is not None, "SelectOffsetTable 缺 case 26")
     check("OffsetProviderRuntimeXpf" in vop, "缺 OffsetProviderRuntimeXpf 运行时 provider")
 
+    # ---- 第 53 轮：iOS 12-16 静态偏移表收口 kIosOffsetTables[] + OffsetProviderStatic ----
+    m53 = re.search(r"kIosOffsetTables\[\]\s*=\s*\{(.*?)\n\};", vop, re.S)
+    check(m53 is not None, "VersionedOffsetProvider.cpp 缺 kIosOffsetTables[] 表")
+    if m53:
+        rows = re.findall(r'\{(\d+),\s*"([^"]+)",\s*([^}]*)\}', m53.group(1))
+        got = {}
+        for major, label, rest in rows:
+            vals = [int(x, 16) for x in re.findall(r"0x[0-9a-fA-F]+", rest)]
+            got[int(major)] = (label, vals)
+        base15 = [0x20, 0x10, 0x18, 0x68, 0x08,
+                  0x18, 0x1c, 0x20, 0x24, 0x28,
+                  0x78, 0x80,
+                  0x388, 0x28,
+                  0x48, 0x18, 0x58,
+                  0x10, 0x08]
+        base14 = list(base15)
+        base14[3] = 0x60      # ProcPid
+        base14[12] = 0x380    # TaskItkSpace
+        base14[14] = 0x40     # IpcPortKObject
+        base14[16] = 0x50     # IpcPortNSRequests
+        base13 = list(base14)
+        base13[0] = 0x18      # ProcProcRO
+        expect = {
+            15: ("iOS 15.x", base15),
+            16: ("iOS 16.x", base15),
+            14: ("iOS 14.x", base14),
+            13: ("iOS 13.x", base13),
+            12: ("iOS 12.x", base13),
+        }
+        check(sorted(got) == [12, 13, 14, 15, 16],
+              f"kIosOffsetTables major 集合应为 12..16，实际 {sorted(got)}")
+        for major, (label, vals) in expect.items():
+            check(major in got and got[major][0] == label,
+                  f"kIosOffsetTables[{major}] label 应为 {label}")
+            check(major in got and len(got[major][1]) == 19,
+                  f"kIosOffsetTables[{major}] 应有 19 个偏移，实际 "
+                  f"{len(got[major][1]) if major in got else 0}")
+            check(major in got and got[major][1] == vals,
+                  f"kIosOffsetTables[{major}] 数值原值被改: {got.get(major)}")
+    check("static_assert(sizeof(kIosOffsetTables) / sizeof(kIosOffsetTables[0]) == 5"
+          in vop, "缺 kIosOffsetTables 表长 static_assert == 5")
+    check("class OffsetProviderStatic : public IOffsetProvider" in vop,
+          "缺 OffsetProviderStatic 单表 provider 类")
+    ms = re.search(r"class OffsetProviderStatic : public IOffsetProvider \{(.*?)\n\};",
+                   vop, re.S)
+    check(ms is not None, "取不到 OffsetProviderStatic 类体")
+    if ms:
+        body = ms.group(1)
+        for f in ("proc_proc_ro", "proc_ro_ucred", "proc_ro_task", "proc_pid",
+                  "proc_list_next", "ucred_uid", "ucred_ruid", "ucred_svuid",
+                  "ucred_gid", "ucred_groups", "label_sandbox", "label_amfi",
+                  "task_itk_space", "task_vmmap", "ipc_port_kobject",
+                  "ipc_port_rights", "ipc_port_nsrequests", "vmmap_hdr",
+                  "vmmap_entry_link"):
+            check(f"t_.{f}" in body, f"OffsetProviderStatic 缺字段转发 t_.{f}")
+        check("return t_.major" in body and "return t_.label" in body,
+              "OffsetProviderStatic 的 MajorVersion/VersionString 未走表")
+    check("IosTableForMajor(major_version)" in vop,
+          "SelectOffsetTable 未走 IosTableForMajor 查表")
+    check("class OffsetProvideriOS1" not in vop,
+          "VersionedOffsetProvider.cpp 仍残留 5 个旧类定义 OffsetProvideriOS1x")
+    for cnt in ("case 12:", "case 13:", "case 14:", "case 15:", "case 16:"):
+        check(cnt not in vop, f"SelectOffsetTable 仍有旧硬编码分支 {cnt}")
+    hdr = (ROOT / "include/kernel/VersionedOffsetProvider.h").read_text(encoding="utf-8")
+    for old in ("class OffsetProvideriOS12;", "class OffsetProvideriOS15;"):
+        check(old not in hdr, f"头文件仍残留前向声明 {old}")
+    check("OffsetProviderStatic" in hdr, "头文件未说明收口后的 OffsetProviderStatic")
+
     # ---- 编译并运行 C++ 单测 ----
     SCRATCH.mkdir(exist_ok=True)
     exe = SCRATCH / "version_support_test"

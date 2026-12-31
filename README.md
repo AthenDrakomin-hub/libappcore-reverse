@@ -130,7 +130,7 @@ python -m pytest tests/ -v
 | 范围 | 说明 |
 |---|---|
 | `15.0` – `26.0.99` | `kMinSupportedVersion` / `kMaxSupportedVersion`（`include/kernel/VersionSupport.h`） |
-| iOS 12 / 13 / 14 / 15 / 16 | 硬编码偏移表 `OffsetProvideriOS12..16`（`VersionedOffsetProvider.cpp`） |
+| iOS 12 / 13 / 14 / 15 / 16 | 硬编码偏移表 `kIosOffsetTables[5]` + 单一 provider 类 `OffsetProviderStatic`（`VersionedOffsetProvider.cpp`，第 53 轮收口；数值同原 `OffsetProvideriOS12..16`） |
 | iOS 17 / 18 / 26 | `OffsetProviderRuntimeXpf`：数值全 0，`RequiresRuntimeResolve()==true`，由 libxpf 运行时解析（79 个 `kernelSymbol/kernelStruct/kernelConstant` 项） |
 | iOS 17/18 行为位 | `BehaviorForVersion()`：17 = securityd-first；18/26 = minimal-helper-only（`VersionSupport.h` / `SecuritydFirstPath`） |
 | 偏移覆盖 | 样本 80 个 `off_*` 键（`kSampleOffsetNames`）+ 19 个 IOffsetProvider 字段（`kOffsetFieldNames`），均读 `lara.offset.<name>` 用户覆盖 |
