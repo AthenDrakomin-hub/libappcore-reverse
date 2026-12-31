@@ -9,6 +9,16 @@
 
 namespace kernel {
 
+// 第 86 轮：ReadUnsafe / WriteUnsafe 两处逐字同形的 2 行回调校验与转发
+// （if (!read_fn_ || !buf || len == 0) return -1; / return read_fn_(addr, buf, len);，
+//   Write 侧仅把 read_fn_ 换成 write_fn_、buf 换成 const void*）
+// → 收口为文件内模板函数 CRWDispatch（读写回调签名仅 const 限定不同，故用 Fn/Buf 两个模板参数）。
+template <typename Fn, typename Buf>
+static ssize_t CRWDispatch(const Fn& fn, uint64_t addr, Buf buf, size_t len) {
+    if (!fn || !buf || len == 0) return -1;
+    return fn(addr, buf, len);
+}
+
 CustomRWRealDeviceKernelMemory::CustomRWRealDeviceKernelMemory(ReadFunc read_fn, WriteFunc write_fn)
     : read_fn_(std::move(read_fn)), write_fn_(std::move(write_fn)) {
 }
@@ -27,13 +37,11 @@ ssize_t CustomRWRealDeviceKernelMemory::Write(uint64_t addr, const void* buf, si
 }
 
 ssize_t CustomRWRealDeviceKernelMemory::ReadUnsafe(uint64_t addr, void* buf, size_t len) {
-    if (!read_fn_ || !buf || len == 0) return -1;
-    return read_fn_(addr, buf, len);
+    return CRWDispatch(read_fn_, addr, buf, len);
 }
 
 ssize_t CustomRWRealDeviceKernelMemory::WriteUnsafe(uint64_t addr, const void* buf, size_t len) {
-    if (!write_fn_ || !buf || len == 0) return -1;
-    return write_fn_(addr, buf, len);
+    return CRWDispatch(write_fn_, addr, buf, len);
 }
 
 bool CustomRWRealDeviceKernelMemory::CanRead(uint64_t addr) const {
