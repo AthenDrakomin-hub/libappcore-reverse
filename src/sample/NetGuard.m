@@ -46,8 +46,9 @@ static NSURLConnection* (*ng_orig_connectionWithRequest)(id, SEL, NSURLRequest*,
 static id (*ng_orig_initWithRequest_delegate_startImmediately)(id, SEL, NSURLRequest*, id, BOOL) = NULL;
 
 // ---- hook 工具 -------------------------------------------------------------
-// 把 cls 的 orig 方法替换成 ng 的 IMP，返回 orig 原 IMP（失败返回 NULL）
-static IMP NGReplaceInstance(Class cls, SEL orig, SEL ng) {
+// 第 79 轮：NGReplaceInstance / NGReplaceClass 两处逐字同形的 6 行（仅 cls / meta 实参不同）
+// → NGReplaceMethod(cls, orig, ng)；实例方法与类方法各自先定 cls / meta 再转调
+static IMP NGReplaceMethod(Class cls, SEL orig, SEL ng) {
     Method mOrig = class_getInstanceMethod(cls, orig);
     Method mNg   = class_getInstanceMethod(cls, ng);
     if (!mOrig || !mNg) return NULL;
@@ -57,15 +58,14 @@ static IMP NGReplaceInstance(Class cls, SEL orig, SEL ng) {
     return origImp;
 }
 
+// 把 cls 的 orig 方法替换成 ng 的 IMP，返回 orig 原 IMP（失败返回 NULL）
+static IMP NGReplaceInstance(Class cls, SEL orig, SEL ng) {
+    return NGReplaceMethod(cls, orig, ng);
+}
+
 static IMP NGReplaceClass(Class cls, SEL orig, SEL ng) {
     Class meta = object_getClass(cls);
-    Method mOrig = class_getInstanceMethod(meta, orig);
-    Method mNg   = class_getInstanceMethod(meta, ng);
-    if (!mOrig || !mNg) return NULL;
-    IMP origImp = method_getImplementation(mOrig);
-    const char* types = method_getTypeEncoding(mOrig);
-    class_replaceMethod(meta, orig, method_getImplementation(mNg), types);
-    return origImp;
+    return NGReplaceMethod(meta, orig, ng);
 }
 
 // ---- 改写 / 记录 的统一入口 ------------------------------------------------
