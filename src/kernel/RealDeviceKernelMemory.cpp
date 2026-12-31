@@ -8,6 +8,13 @@
 
 namespace kernel {
 
+// 第 85 轮：ReadUnsafe / WriteUnsafe 两处逐字同形的 3 行 kr 失败分支
+// （if (kr != KERN_SUCCESS) { return -1; }）
+// → 收口为文件内 static 函数 KRResult（成功返回 ok，失败返回 (ssize_t)-1）。
+static ssize_t KRResult(kern_return_t kr, ssize_t ok) {
+    return kr == KERN_SUCCESS ? ok : (ssize_t)-1;
+}
+
 RealDeviceKernelMemory::RealDeviceKernelMemory(mach_port_t tfp0)
     : tfp0_(tfp0) {
 }
@@ -38,10 +45,7 @@ ssize_t RealDeviceKernelMemory::ReadUnsafe(uint64_t addr, void* buf, size_t len)
         &out_size
     );
 
-    if (kr != KERN_SUCCESS) {
-        return -1;
-    }
-    return (ssize_t)out_size;
+    return KRResult(kr, (ssize_t)out_size);
 }
 
 ssize_t RealDeviceKernelMemory::WriteUnsafe(uint64_t addr, const void* buf, size_t len) {
@@ -54,10 +58,7 @@ ssize_t RealDeviceKernelMemory::WriteUnsafe(uint64_t addr, const void* buf, size
         (mach_msg_type_number_t)len
     );
 
-    if (kr != KERN_SUCCESS) {
-        return -1;
-    }
-    return (ssize_t)len;
+    return KRResult(kr, (ssize_t)len);
 }
 
 bool RealDeviceKernelMemory::CanRead(uint64_t addr) const {
