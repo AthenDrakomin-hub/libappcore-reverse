@@ -146,6 +146,73 @@ private:
 
 } // namespace
 
+// ============================================================================
+// 第 100 轮：libxpf 运行时解析链路接线
+//   接线前：XpfPatchfinder 只在 VersionedOffsetProvider.cpp 被 #include，全仓零调用点
+//   → OffsetProviderRuntimeXpf 的 19 字段除 lara.offset.* 用户覆盖外恒为 0（iOS 17/18/26 只是占位）。
+//   接线后：provider 构造时真跑一遍 libxpf 链路：
+//     XpfPatchfinder::Shared()
+//       → StartWithStoredKernelPath()  （dlopen libxpf + lara.kernelcache_path + _xpf_start_with_kernel_path）
+//       → ConstructOffsetDictionary()   （_xpf_construct_offset_dictionary）
+//       → ResolveOffsetSet(dict, ...)   （_xpf_item_resolve；kOffsetItemNames 19 项里仅 1 项有字典名）
+//   解析结果进程级缓存（kernelcache 解析很重；RefreshOffsetSummary / Sploit 会重复构造 provider）。
+//   优先级：用户覆盖（lara.offset.*）> libxpf 解析值；解析值只填 fields_[i] == 0 的空位。
+//   未设 lara.kernelcache_path 时直接跳过（不 dlopen、不锁死 → 之后设上仍可重试）。
+// ============================================================================
+namespace {
+
+struct XpfResolveCache {
+    bool attempted = false;     // 已用 kernelcache_path 试过（成功或失败）
+    bool started = false;       // _xpf_start_with_kernel_path 成功
+    void* dict = nullptr;       // _xpf_construct_offset_dictionary 句柄
+    int resolved = 0;           // ResolveOffsetSet 命中项数
+    uint64_t values[kXpfFieldCount] = {0};
+    bool ok[kXpfFieldCount] = {false};
+};
+
+XpfResolveCache& XpfCache() {
+    static XpfResolveCache cache;
+    return cache;
+}
+
+bool EnsureXpfResolved() {
+    XpfResolveCache& c = XpfCache();
+    if (c.started) return true;
+
+    // 先看 lara.kernelcache_path 是否已设置（未设就跳过：既不 dlopen 也不锁死缓存）
+    char kpath[512] = {0};
+    if (!XpfPatchfinder::StoredKernelPath(kpath, sizeof(kpath)) || !kpath[0]) {
+        printf("[-] RuntimeXpf: lara.kernelcache_path not set; skip libxpf runtime resolve\n");
+        return false;
+    }
+    if (c.attempted) return false;
+    c.attempted = true;
+
+    XpfPatchfinder& pf = XpfPatchfinder::Shared();
+    c.started = pf.StartWithStoredKernelPath();
+    if (!c.started) {
+        printf("[-] RuntimeXpf: libxpf start failed (libxpf.dylib 未加载或 kernelcache 无法解析)\n");
+        return false;
+    }
+    c.dict = pf.ConstructOffsetDictionary();
+    if (!c.dict) {
+        printf("[-] RuntimeXpf: libxpf offset dictionary is null\n");
+        return false;
+    }
+    c.resolved = pf.ResolveOffsetSet(c.dict, c.values, c.ok);
+    printf("[+] RuntimeXpf: libxpf resolved %d/%d offset field(s)\n",
+           c.resolved, (int)kXpfFieldCount);
+    for (int i = 0; i < (int)kXpfFieldCount; i++) {
+        if (c.ok[i]) {
+            printf("[+] RuntimeXpf: libxpf field[%d] = 0x%llx\n",
+                   i, (unsigned long long)c.values[i]);
+        }
+    }
+    return true;
+}
+
+} // namespace
+
 
 // ============================================================================
 // iOS 17 / 18 / 26 运行时解析表
@@ -177,6 +244,22 @@ public:
         if (user_override_count_ > 0) {
             printf("[+] RuntimeXpf: loaded %d user-saved offset(s) (lara.offset.*)\n",
                    user_override_count_);
+        }
+
+        // 第 100 轮：libxpf 运行时解析接线（用户覆盖优先；解析值只填 fields_[i] == 0 的空位）
+        xpf_started_ = EnsureXpfResolved();
+        if (xpf_started_) {
+            XpfResolveCache& xc = XpfCache();
+            xpf_resolved_count_ = xc.resolved;
+            for (int i = 0; i < (int)kXpfFieldCount; i++) {
+                if (xc.ok[i] && fields_[i] == 0) {
+                    fields_[i] = xc.values[i];
+                    xpf_applied_count_++;
+                }
+            }
+            if (xpf_applied_count_ > 0) {
+                printf("[+] RuntimeXpf: applied %d libxpf-resolved offset(s)\n", xpf_applied_count_);
+            }
         }
 
         // 第 17 轮：样本全部 80 个 off_* 偏移键（:1312-1335 + :1365-1420）
@@ -241,6 +324,11 @@ public:
         return fields_[idx];
     }
 
+    // 第 100 轮：libxpf 运行时解析状态（诊断用；0 项 = 未解析成功）
+    bool XpfStarted() const { return xpf_started_; }
+    int XpfResolvedCount() const { return xpf_resolved_count_; }
+    int XpfAppliedCount() const { return xpf_applied_count_; }
+
     // 第 17 轮：样本 80 个 off_* 偏移键（lara.offset.off_*）
     int SampleOverrideCount() const override { return sample_override_count_; }
     uint64_t SampleField(int idx) const override {
@@ -258,6 +346,9 @@ private:
     int major_;
     uint64_t fields_[kXpfFieldCount] = {0};
     int user_override_count_ = 0;
+    bool xpf_started_ = false;        // 第 100 轮：libxpf start 是否成功
+    int xpf_resolved_count_ = 0;      // 第 100 轮：ResolveOffsetSet 命中项数
+    int xpf_applied_count_ = 0;       // 第 100 轮：实际填进 fields_ 的解析项数（空位）
     uint64_t sample_fields_[kSampleFieldMax] = {0};
     bool sample_found_[kSampleFieldMax] = {false};
     int sample_override_count_ = 0;
