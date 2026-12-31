@@ -123,6 +123,16 @@
 > `ReadSampleU64` / `ReadSampleU32` 的 lambda（`[this, base](int idx, V* v) { return ReadSampleXX(base, idx, v); }`）
 > 调模板。语义与返回值逐项不变（`g == nullptr` → 0、截断到 `min(group.count, max_count)`、
 > 失败槽写 0 / false、返回成功个数）。
+>
+> 第 41 轮（实现收口，不改协议输出）：① `KernelStructAccessor::ReadU32` / `ReadU64` /
+> `ReadSampleU64` / `ReadSampleU32` 四个按偏移读（`out == nullptr || off == 0 || base == 0` 早退 +
+> `ReadBytes(km_, base + off, &v, sizeof(v))`）与 `WriteU32` / `WriteU64` 两个按偏移写抽成
+> 匿名命名空间模板 `template <typename T> bool ReadAtOffset(IKernelMemory* km, uint64_t base,
+> uint64_t off, T* out)` / `WriteAtOffset(IKernelMemory* km, uint64_t base, uint64_t off, T val)`；
+> ② `SampleGroupResolved` 与 `SampleGroupResolvedCount` 的「组内 `SampleFieldFound` 命中计数」
+> 循环抽成 `int CountResolvedInGroup(const SampleStructGroup* g, const IOffsetProvider* off)`
+> （`g/off == nullptr` → 0；`idx >= 0 && idx < 80` 守卫；`i < g->count` 遍历 `g->indices[i]`）。
+> 语义与返回值逐项不变。
 
 ### 1.4 数据传输
 

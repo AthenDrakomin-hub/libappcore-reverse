@@ -20,6 +20,38 @@ inline bool WriteBytes(IKernelMemory* km, uint64_t addr, const void* buf, size_t
     if (km == nullptr || addr == 0) return false;
     return km->Write(addr, buf, len) == (ssize_t)len;
 }
+
+// ---- 第 41 轮：按偏移读/写共享骨架（模板）----------------------------------
+//   ReadU32/ReadU64/ReadSampleU32/ReadSampleU64 只差元素类型 T 与偏移来源；
+//   WriteU32/WriteU64 只差元素类型 T。
+//   off == 0 → 该版本未解析（不下发 base+0 的请求）；base == 0 / out == nullptr → false。
+template <typename T>
+inline bool ReadAtOffset(IKernelMemory* km, uint64_t base, uint64_t off, T* out) {
+    if (out == nullptr || off == 0 || base == 0) return false;
+    T v = 0;
+    if (!ReadBytes(km, base + off, &v, sizeof(v))) return false;
+    *out = v;
+    return true;
+}
+
+template <typename T>
+inline bool WriteAtOffset(IKernelMemory* km, uint64_t base, uint64_t off, T val) {
+    if (off == 0 || base == 0) return false;
+    return WriteBytes(km, base + off, &val, sizeof(val));
+}
+
+// ---- 第 41 轮：组内命中计数（SampleGroupResolved / SampleGroupResolvedCount 共用）----
+//   g == nullptr / off == nullptr → 0；遍历 g->indices[0..g->count)，下标越界跳过，
+//   命中数 = 命中 off->SampleFieldFound(idx) 的项数。
+inline int CountResolvedInGroup(const SampleStructGroup* g, const IOffsetProvider* off) {
+    if (g == nullptr || off == nullptr) return 0;
+    int n = 0;
+    for (int i = 0; i < g->count; i++) {
+        int idx = g->indices[i];
+        if (idx >= 0 && idx < 80 && off->SampleFieldFound(idx)) n++;
+    }
+    return n;
+}
 } // namespace
 
 KernelStructAccessor::KernelStructAccessor(IKernelMemory* km, IOffsetProvider* off)
@@ -27,30 +59,21 @@ KernelStructAccessor::KernelStructAccessor(IKernelMemory* km, IOffsetProvider* o
 
 // ---- 原始读写 ------------------------------------------------------------
 // off == 0 视为未解析：不下发 base+0 的请求（避免读到结构体头部垃圾值）
+// 第 41 轮：4 个按偏移读写函数统一走 ReadAtOffset / WriteAtOffset 模板（守卫在模板内）
 bool KernelStructAccessor::ReadU32(uint64_t base, uint32_t off, uint32_t* out) const {
-    if (out == nullptr || off == 0 || base == 0) return false;
-    uint32_t v = 0;
-    if (!ReadBytes(km_, base + off, &v, sizeof(v))) return false;
-    *out = v;
-    return true;
+    return ReadAtOffset<uint32_t>(km_, base, off, out);
 }
 
 bool KernelStructAccessor::ReadU64(uint64_t base, uint32_t off, uint64_t* out) const {
-    if (out == nullptr || off == 0 || base == 0) return false;
-    uint64_t v = 0;
-    if (!ReadBytes(km_, base + off, &v, sizeof(v))) return false;
-    *out = v;
-    return true;
+    return ReadAtOffset<uint64_t>(km_, base, off, out);
 }
 
 bool KernelStructAccessor::WriteU32(uint64_t base, uint32_t off, uint32_t val) const {
-    if (off == 0 || base == 0) return false;
-    return WriteBytes(km_, base + off, &val, sizeof(val));
+    return WriteAtOffset<uint32_t>(km_, base, off, val);
 }
 
 bool KernelStructAccessor::WriteU64(uint64_t base, uint32_t off, uint64_t val) const {
-    if (off == 0 || base == 0) return false;
-    return WriteBytes(km_, base + off, &val, sizeof(val));
+    return WriteAtOffset<uint64_t>(km_, base, off, val);
 }
 
 bool KernelStructAccessor::ReadU64Abs(uint64_t addr, uint64_t* out) const {
@@ -276,24 +299,15 @@ uint64_t KernelStructAccessor::SampleOffset(int idx) const {
     return off_->SampleField(idx);
 }
 
+// 第 41 轮：走 ReadAtOffset<T> 模板（SampleOffset(idx) == 0 → 模板内 off == 0 守卫）
 bool KernelStructAccessor::ReadSampleU64(uint64_t base, int idx, uint64_t* out) const {
     if (out == nullptr || base == 0) return false;
-    uint64_t off = SampleOffset(idx);
-    if (off == 0) return false;
-    uint64_t v = 0;
-    if (!ReadBytes(km_, base + off, &v, sizeof(v))) return false;
-    *out = v;
-    return true;
+    return ReadAtOffset<uint64_t>(km_, base, SampleOffset(idx), out);
 }
 
 bool KernelStructAccessor::ReadSampleU32(uint64_t base, int idx, uint32_t* out) const {
     if (out == nullptr || base == 0) return false;
-    uint64_t off = SampleOffset(idx);
-    if (off == 0) return false;
-    uint32_t v = 0;
-    if (!ReadBytes(km_, base + off, &v, sizeof(v))) return false;
-    *out = v;
-    return true;
+    return ReadAtOffset<uint32_t>(km_, base, SampleOffset(idx), out);
 }
 
 // ---- 按结构分组的样本偏移访问（第 25 轮）----------------------------------
@@ -313,37 +327,22 @@ bool KernelStructAccessor::ReadSampleNamedU32(uint64_t base, const char* offset_
 }
 
 // 该结构组在 80 表里已命中的项数（未知组名 / off_ == nullptr → 0）
+// 第 41 轮：组内计数走 CountResolvedInGroup 共享骨架
 int KernelStructAccessor::SampleGroupResolved(const char* struct_name) const {
     if (off_ == nullptr || struct_name == nullptr) return 0;
-    const SampleStructGroup* g = FindSampleStructGroup(struct_name);
-    if (g == nullptr) return 0;
-    int n = 0;
-    for (int i = 0; i < g->count; i++) {
-        int idx = g->indices[i];
-        if (idx >= 0 && idx < 80 && off_->SampleFieldFound(idx)) n++;
-    }
-    return n;
+    return CountResolvedInGroup(FindSampleStructGroup(struct_name), off_);
 }
 
 // 第 36 轮：27 组里「至少有一项命中（SampleFieldFound）」的组数（0..27）
 //   口径与 SampleGroupResolved 一致：逐组走 SampleStructGroupAt(i) 的 indices，
 //   组内任一 idx 命中即计 1 组；off_ == nullptr → 0。
+// 第 41 轮：组内命中计数走 CountResolvedInGroup 共享骨架
 int KernelStructAccessor::SampleGroupResolvedCount() const {
     if (off_ == nullptr) return 0;
     int n = 0;
     const int gn = SampleStructGroupCount();
     for (int g = 0; g < gn; g++) {
-        const SampleStructGroup* sg = SampleStructGroupAt(g);
-        if (sg == nullptr) continue;
-        bool hit = false;
-        for (int i = 0; i < sg->count; i++) {
-            int idx = sg->indices[i];
-            if (idx >= 0 && idx < 80 && off_->SampleFieldFound(idx)) {
-                hit = true;
-                break;
-            }
-        }
-        if (hit) n++;
+        if (CountResolvedInGroup(SampleStructGroupAt(g), off_) > 0) n++;
     }
     return n;
 }

@@ -103,6 +103,26 @@ def func_body(src, name):
     return ""
 
 
+def free_func_body(src, name):
+    """截取自由函数（可带 inline / bool 返回 / 前一行 template）的函数体。"""
+    m = re.search(r"^(?:inline\s+)?(?:bool|int|void|uint64_t|const\s+\w+\*?)\s+" +
+                  re.escape(name) + r"\s*\(", src, re.M)
+    if not m:
+        return ""
+    i = src.find("{", m.end())
+    if i < 0:
+        return ""
+    depth = 0
+    for j in range(i, len(src)):
+        if src[j] == "{":
+            depth += 1
+        elif src[j] == "}":
+            depth -= 1
+            if depth == 0:
+                return src[i:j + 1]
+    return ""
+
+
 def main():
     h = read("include/kernel/KernelStructAccessor.h")
     cpp = read("src/kernel/KernelStructAccessor.cpp")
@@ -146,16 +166,31 @@ def main():
     check("return 19;" in tb, "TotalFieldCount 应返回 19")
 
     # ---- 3. 零偏移 / 零地址 守卫 ----
-    for fn, need in (
-        ("ReadU32", "off == 0 || base == 0"),
-        ("ReadU64", "off == 0 || base == 0"),
-        ("WriteU32", "off == 0 || base == 0"),
-        ("WriteU64", "off == 0 || base == 0"),
+    # 第 41 轮：ReadU32/ReadU64/WriteU32/WriteU64 收口到 ReadAtOffset<T> / WriteAtOffset<T> 模板
+    for fn, tpl in (
+        ("ReadU32", "ReadAtOffset<uint32_t>(km_, base, off, out)"),
+        ("ReadU64", "ReadAtOffset<uint64_t>(km_, base, off, out)"),
+        ("WriteU32", "WriteAtOffset<uint32_t>(km_, base, off, val)"),
+        ("WriteU64", "WriteAtOffset<uint64_t>(km_, base, off, val)"),
     ):
         b = func_body(cpp, fn)
         check(b != "", f"找不到 {fn}")
-        check("off == 0" in b and "base == 0" in b, f"{fn} 缺 off/base 零值守卫")
-        check(need in b, f"{fn} 守卫条件不是 `{need}`")
+        check(tpl in b, f"{fn} 未走共享模板（第 41 轮）: 期望 {tpl}")
+    rb = free_func_body(cpp, "ReadAtOffset")
+    check(rb != "", "找不到 ReadAtOffset 模板（第 41 轮）")
+    if rb:
+        check("template <typename T>" in cpp, "缺 template <typename T> 声明（第 41 轮）")
+        check("out == nullptr || off == 0 || base == 0" in rb,
+              "ReadAtOffset 缺 out/off/base 零值守卫（第 41 轮）")
+        check("ReadBytes(km, base + off, &v, sizeof(v))" in rb,
+              "ReadAtOffset 未走 ReadBytes 统一读入口（第 41 轮）")
+    wb = free_func_body(cpp, "WriteAtOffset")
+    check(wb != "", "找不到 WriteAtOffset 模板（第 41 轮）")
+    if wb:
+        check("off == 0 || base == 0" in wb,
+              "WriteAtOffset 缺 off/base 零值守卫（第 41 轮）")
+        check("WriteBytes(km, base + off, &val, sizeof(val))" in wb,
+              "WriteAtOffset 未走 WriteBytes 统一写入口（第 41 轮）")
     for fn in ("ReadU64Abs", "ReadU32Abs"):
         b = func_body(cpp, fn)
         check("addr == 0" in b, f"{fn} 缺 addr == 0 守卫")

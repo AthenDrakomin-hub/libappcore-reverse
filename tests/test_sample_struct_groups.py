@@ -134,7 +134,7 @@ def func_body(src, name):
 
 def free_func_body(src, name):
     """截取自由函数 <name>(...) { ... } 的函数体（按大括号配平）。"""
-    m = re.search(r"^\s*(?:int|const\s+\w+\*?|void)\s+" + re.escape(name) + r"\s*\(", src, re.M)
+    m = re.search(r"^\s*(?:inline\s+)?(?:int|bool|const\s+\w+\*?|void)\s+" + re.escape(name) + r"\s*\(", src, re.M)
     if not m:
         return ""
     i = src.find("{", m.end())
@@ -268,8 +268,21 @@ def main():
     b = func_body(acc_cpp, "SampleGroupResolved")
     check("off_ == nullptr" in b and "FindSampleStructGroup(struct_name)" in b,
           "SampleGroupResolved 缺 off_ 守卫或未查组")
-    check("idx >= 0 && idx < 80" in b and "off_->SampleFieldFound(idx)" in b,
-          "SampleGroupResolved 未做 idx 守卫 / 未用 SampleFieldFound")
+    # 第 41 轮：组内命中计数抽到 CountResolvedInGroup 共享骨架
+    check("CountResolvedInGroup(FindSampleStructGroup(struct_name), off_)" in b,
+          "SampleGroupResolved 未走 CountResolvedInGroup 共享骨架（第 41 轮）")
+    cb = free_func_body(acc_cpp, "CountResolvedInGroup")
+    check(cb != "", "找不到 CountResolvedInGroup 共享骨架（第 41 轮）")
+    if cb:
+        check("g == nullptr || off == nullptr" in cb,
+              "CountResolvedInGroup 缺 g / off 空指针守卫（第 41 轮）")
+        check("idx >= 0 && idx < 80" in cb and "off->SampleFieldFound(idx)" in cb,
+              "CountResolvedInGroup 未做 idx 守卫 / 未用 SampleFieldFound（第 41 轮）")
+        check("i < g->count" in cb and "g->indices[i]" in cb,
+              "CountResolvedInGroup 未按 g->indices[0..g->count) 遍历（第 41 轮）")
+    b = func_body(acc_cpp, "SampleGroupResolvedCount")
+    check("CountResolvedInGroup(SampleStructGroupAt(g), off_) > 0" in b,
+          "SampleGroupResolvedCount 未走 CountResolvedInGroup 共享骨架（第 41 轮）")
     b = func_body(acc_cpp, "ReadSampleGroupU64")
     check("max_count <= 0" in b, "ReadSampleGroupU64 缺 max_count <= 0 守卫")
     check("FindSampleStructGroup(struct_name)" in b, "ReadSampleGroupU64 未查组")
