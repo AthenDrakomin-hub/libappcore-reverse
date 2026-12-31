@@ -112,10 +112,10 @@ def main():
             return 1
 
         r = send_cmd(port, "status").decode()
-        check("status", r == "exploited offsets=19/19 sample=0/80", r)
+        check("status", r == "exploited offsets=19/19 sample=0/80 runtime=0", r)
 
         r = send_cmd(port, "version").decode()
-        check("version", r == "2.6.1 offsets=19/19 sample=0/80", r)
+        check("version", r == "2.6.1 offsets=19/19 sample=0/80 runtime=0", r)
 
         r = send_cmd(port, "metadata")
         meta = json.loads(r)

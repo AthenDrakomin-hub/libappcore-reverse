@@ -107,6 +107,11 @@ public:
     int ReadSampleGroupU64(uint64_t base, const char* struct_name,
                            uint64_t* out_values, bool* out_found, int max_count) const;
 
+    // 第 27 轮：转发 IOffsetProvider::RequiresRuntimeResolve()（off_ == nullptr → false）。
+    //   硬编码表（iOS 11–16）→ false；OffsetProviderRuntimeXpf 占位表（iOS 17/18/26）→ true。
+    //   AcqViewCntrlr 的 status / version 输出以 `runtime=<0|1>` 暴露该值。
+    bool RequiresRuntimeResolve() const;
+
     // 19 字段里非 0 的个数（硬编码表 = 19，RuntimeXpf 占位表 = 0）
     int UsableFieldCount() const;
     // 字段总数（IOffsetProvider 的 19 个偏移访问器）

@@ -344,6 +344,12 @@ int KernelStructAccessor::ReadSampleGroupU64(uint64_t base, const char* struct_n
     return ok;
 }
 
+// 第 27 轮：转发 IOffsetProvider::RequiresRuntimeResolve()（off_ == nullptr → false）
+bool KernelStructAccessor::RequiresRuntimeResolve() const {
+    if (off_ == nullptr) return false;
+    return off_->RequiresRuntimeResolve();
+}
+
 // 19 字段里非 0 的个数（硬编码表 = 19，RuntimeXpf 占位表未覆盖 = 0）
 int KernelStructAccessor::UsableFieldCount() const {
     if (off_ == nullptr) return 0;

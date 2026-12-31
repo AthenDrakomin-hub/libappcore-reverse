@@ -43,12 +43,16 @@ OFFSET_FIELDS_USABLE = 19
 OFFSET_FIELDS_TOTAL = 19
 SAMPLE_OFFSET_HITS = 0
 SAMPLE_OFFSET_TOTAL = 80
+# 第 27 轮：IOffsetProvider::RequiresRuntimeResolve() 的布尔镜像（0/1）
+#   0 = 硬编码偏移表（iOS 11–16）；1 = OffsetProviderRuntimeXpf 占位表（iOS 17/18/26）
+OFFSET_RUNTIME_RESOLVE = 0
 
 
 def offset_status_line():
-    return "offsets=%d/%d sample=%d/%d" % (
+    return "offsets=%d/%d sample=%d/%d runtime=%d" % (
         OFFSET_FIELDS_USABLE, OFFSET_FIELDS_TOTAL,
-        SAMPLE_OFFSET_HITS, SAMPLE_OFFSET_TOTAL)
+        SAMPLE_OFFSET_HITS, SAMPLE_OFFSET_TOTAL,
+        OFFSET_RUNTIME_RESOLVE)
 
 # WalletKeychainExtractor::kWalletPatterns（agrp 子串 → 钱包名）
 WALLET_PATTERNS = [

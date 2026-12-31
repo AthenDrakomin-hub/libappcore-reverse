@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""test_status_offsets.py — 第 22 / 24 轮：AcqViewCntrlr status/version 输出
-   offsets=<usable>/19 sample=<hits>/80 对拍
+"""test_status_offsets.py — 第 22 / 24 / 27 轮：AcqViewCntrlr status/version 输出
+   offsets=<usable>/19 sample=<hits>/80 runtime=<0|1> 对拍
 
 做六件事：
   1. AcqViewCntrlr.h：usableOffsetFields 属性 + ServerGetOffsetStatus / RefreshOffsetSummary 声明
@@ -18,7 +18,9 @@
      _handle 的 status / version 输出带 offsets= 后缀
   4. tests/test_1337_simulator.py：断言改为带 offsets 后缀的完整串
   5. PROTOCOL.md §1.3：status / version 行含 `offsets=<usable>/19`，且保留 `exploited` / `not_exploited` / `2.6.1`
-  6. 编译 + 运行 tests/status_offsets_test.cpp（断言数 >= 20，fails == 0）
+  6. 编译 + 运行 tests/status_offsets_test.cpp（断言数 >= 40，fails == 0）
+  7. 第 27 轮：runtimeResolve 属性 + `runtime=%ld` 格式串 + acc.RequiresRuntimeResolve()
+     + simulator OFFSET_RUNTIME_RESOLVE + PROTOCOL `runtime=<0|1>`
 
 运行: python3 tests/test_status_offsets.py
 """
@@ -86,6 +88,10 @@ def main():
     check("property (nonatomic, assign) NSInteger sampleOffsetHits;" in h,
           "AcqViewCntrlr.h 缺 sampleOffsetHits 属性（第 24 轮）")
     check("第 24 轮" in h, "AcqViewCntrlr.h 缺第 24 轮注释")
+    # 第 27 轮
+    check("property (nonatomic, assign) NSInteger runtimeResolve;" in h,
+          "AcqViewCntrlr.h 缺 runtimeResolve 属性（第 27 轮）")
+    check("第 27 轮" in h, "AcqViewCntrlr.h 缺第 27 轮注释")
 
     # ---- 2. 源文件 ----
     check('#import "kernel/KernelStructAccessor.h"' in mm,
@@ -99,14 +105,19 @@ def main():
     od = func_body(mm, "ServerGetOffsetStatus")
     check(od != "", "找不到 ServerGetOffsetStatus 方法体")
     if od:
-        check('@"offsets=%ld/%d sample=%ld/80"' in od,
-              'ServerGetOffsetStatus 缺 @"offsets=%ld/%d sample=%ld/80" 格式串')
+        check('@"offsets=%ld/%d sample=%ld/80"' not in od,
+              'ServerGetOffsetStatus 仍残留第 24 轮旧格式串（缺 runtime= 段）')
         check("(long)self.usableOffsetFields" in od,
               "ServerGetOffsetStatus 未取 self.usableOffsetFields")
         check("(long)self.sampleOffsetHits" in od,
               "ServerGetOffsetStatus 未取 self.sampleOffsetHits")
         check("kernel::KernelStructAccessor::TotalFieldCount()" in od,
               "ServerGetOffsetStatus 未用 KernelStructAccessor::TotalFieldCount()")
+        # 第 27 轮：runtime=%ld 段
+        check('@"offsets=%ld/%d sample=%ld/80 runtime=%ld"' in od,
+              'ServerGetOffsetStatus 缺 @"offsets=%ld/%d sample=%ld/80 runtime=%ld" 格式串')
+        check("(long)self.runtimeResolve" in od,
+              "ServerGetOffsetStatus 未取 self.runtimeResolve")
 
     rf = func_body(mm, "RefreshOffsetSummary")
     check(rf != "", "找不到 RefreshOffsetSummary 方法体")
@@ -122,6 +133,11 @@ def main():
               "RefreshOffsetSummary 缺 offsets 为空时 sampleOffsetHits 置 0 分支")
         check("acc.SampleOffsetCount()" in rf,
               "RefreshOffsetSummary 未调用 acc.SampleOffsetCount()")
+        # 第 27 轮
+        check("self.runtimeResolve = 0;" in rf,
+              "RefreshOffsetSummary 缺 offsets 为空时 runtimeResolve 置 0 分支")
+        check("self.runtimeResolve = acc.RequiresRuntimeResolve() ? 1 : 0;" in rf,
+              "RefreshOffsetSummary 缺 runtimeResolve 赋值（acc.RequiresRuntimeResolve()）")
 
     # status / version 分发处拼接 offsets 后缀
     m = re.search(r'\[cmd isEqualToString:@"status"\](.*?)\[cmd isEqualToString:@"upload"\]',
@@ -152,6 +168,9 @@ def main():
     check(mm.count("self.sampleOffsetHits = (NSInteger)acc.SampleOffsetCount();") == 2,
           f"Sploit + RefreshOffsetSummary 应各有一处 sampleOffsetHits 赋值，实际 "
           f"{mm.count('self.sampleOffsetHits = (NSInteger)acc.SampleOffsetCount();')}")
+    check(mm.count("self.runtimeResolve = acc.RequiresRuntimeResolve() ? 1 : 0;") == 2,
+          f"Sploit + RefreshOffsetSummary 应各有一处 runtimeResolve 赋值，实际 "
+          f"{mm.count('self.runtimeResolve = acc.RequiresRuntimeResolve() ? 1 : 0;')}")
 
     # ---- 3. simulator ----
     check("OFFSET_FIELDS_USABLE = 19" in sim, "linux_simulator.py 缺 OFFSET_FIELDS_USABLE = 19")
@@ -159,21 +178,28 @@ def main():
     check("def offset_status_line():" in sim, "linux_simulator.py 缺 offset_status_line()")
     check("SAMPLE_OFFSET_HITS = 0" in sim, "linux_simulator.py 缺 SAMPLE_OFFSET_HITS = 0")
     check("SAMPLE_OFFSET_TOTAL = 80" in sim, "linux_simulator.py 缺 SAMPLE_OFFSET_TOTAL = 80")
-    check('"offsets=%d/%d sample=%d/%d" % (' in sim,
-          "offset_status_line 格式串不对（应为 offsets=%d/%d sample=%d/%d）")
+    check('"offsets=%d/%d sample=%d/%d" % (' not in sim,
+          "offset_status_line 仍残留第 24 轮旧格式串（缺 runtime= 段）")
     check("OFFSET_FIELDS_USABLE, OFFSET_FIELDS_TOTAL," in sim and
-          "SAMPLE_OFFSET_HITS, SAMPLE_OFFSET_TOTAL)" in sim,
-          "offset_status_line 未同时填 offsets 与 sample 四项")
+          "SAMPLE_OFFSET_HITS, SAMPLE_OFFSET_TOTAL," in sim and
+          "OFFSET_RUNTIME_RESOLVE)" in sim,
+          "offset_status_line 未同时填 offsets / sample / runtime 五项")
+    check("OFFSET_RUNTIME_RESOLVE = 0" in sim,
+          "linux_simulator.py 缺 OFFSET_RUNTIME_RESOLVE = 0")
+    check('"offsets=%d/%d sample=%d/%d runtime=%d" % (' in sim,
+          "offset_status_line 格式串不对（应为 offsets=%d/%d sample=%d/%d runtime=%d）")
+    check("OFFSET_RUNTIME_RESOLVE)" in sim,
+          "offset_status_line 未填 OFFSET_RUNTIME_RESOLVE 第五项")
     check('("exploited " + offset_status_line()).encode()' in sim,
           "simulator 的 status 输出未拼 offsets 后缀")
     check('(AGENT_VERSION + " " + offset_status_line()).encode()' in sim,
           "simulator 的 version 输出未拼 offsets 后缀")
 
     # ---- 4. simulator 测试断言 ----
-    check('r == "exploited offsets=19/19 sample=0/80"' in simtest,
-          "test_1337_simulator.py 的 status 断言未更新为带 offsets+sample 后缀")
-    check('r == "2.6.1 offsets=19/19 sample=0/80"' in simtest,
-          "test_1337_simulator.py 的 version 断言未更新为带 offsets+sample 后缀")
+    check('r == "exploited offsets=19/19 sample=0/80 runtime=0"' in simtest,
+          "test_1337_simulator.py 的 status 断言未更新为带 offsets+sample+runtime 后缀")
+    check('r == "2.6.1 offsets=19/19 sample=0/80 runtime=0"' in simtest,
+          "test_1337_simulator.py 的 version 断言未更新为带 offsets+sample+runtime 后缀")
 
     # ---- 5. PROTOCOL 契约 ----
     for row in ("| `status` | 无 |", "| `version` | 无 |"):
@@ -182,6 +208,8 @@ def main():
     check(n_offsets >= 2, f"PROTOCOL 里 offsets=<usable>/19 应出现 >=2 次（status/version），实际 {n_offsets}")
     n_samples = proto.count("sample=<hits>/80")
     check(n_samples >= 2, f"PROTOCOL 里 sample=<hits>/80 应出现 >=2 次（status/version），实际 {n_samples}")
+    n_runtime = proto.count("runtime=<0|1>")
+    check(n_runtime >= 2, f"PROTOCOL 里 runtime=<0|1> 应出现 >=2 次（status/version），实际 {n_runtime}")
     check("`exploited`" in proto and "`not_exploited`" in proto,
           "PROTOCOL 缺 exploited / not_exploited 说明")
     check("`2.6.1`" in proto, "PROTOCOL 缺 2.6.1 说明")
@@ -195,6 +223,8 @@ def main():
               "C++ 单测缺 nullptr km 的 UsableFieldCount 断言")
         check("SampleOverrideCount" in t, "C++ 单测缺 SampleOverrideCount 断言（第 24 轮）")
         check("sample=" in t, "C++ 单测缺 sample= 格式断言（第 24 轮）")
+        check("RequiresRuntimeResolve" in t, "C++ 单测缺 RequiresRuntimeResolve 断言（第 27 轮）")
+        check("runtime=" in t, "C++ 单测缺 runtime= 格式断言（第 27 轮）")
 
         exe = SCRATCH / "status_offsets_test"
         cmd = [
@@ -220,7 +250,7 @@ def main():
                 n_checks, n_fails = int(m2.group(1)), int(m2.group(2))
                 print(f"[status_offsets_test] checks={n_checks} fails={n_fails}")
                 check(n_fails == 0, f"C++ 单测失败 {n_fails} 项")
-                check(n_checks >= 20, f"C++ 断言数 {n_checks} < 20")
+                check(n_checks >= 40, f"C++ 断言数 {n_checks} < 40")
 
     print(f"[test_status_offsets] checks={checks} fails={len(fails)}")
     return 0 if not fails else 1

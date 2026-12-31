@@ -30,6 +30,10 @@
 // 第 24 轮：80 项样本偏移（lara.offset.off_*）里命中的项数（IOffsetProvider::SampleOverrideCount），
 // 在 status / version 输出的 `sample=<hits>/80` 段暴露给训练端。
 @property (nonatomic, assign) NSInteger sampleOffsetHits;
+// 第 27 轮：IOffsetProvider::RequiresRuntimeResolve() 的布尔镜像（0/1）。
+//   0 = 硬编码偏移表（iOS 11–16，静态可用）；1 = OffsetProviderRuntimeXpf 占位表（iOS 17/18/26，需运行时解析）。
+//   在 status / version 输出里以 `runtime=<0|1>` 暴露给训练端。
+@property (nonatomic, assign) NSInteger runtimeResolve;
 
 // 视图加载
 - (void)viewDidLoad;
