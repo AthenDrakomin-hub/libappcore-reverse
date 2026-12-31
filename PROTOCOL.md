@@ -99,6 +99,12 @@
 > 11–14 / 16 各一条（见 `UDID_SERIAL_TABLE`）；未知主版本同 `offsets` 表回落 `15` 档。
 > `udid` 形态为 `8-16` 位大写 hex（`00008101-001A2B3C4D5E6F70`），`serial` 为 12 位字母数字；9 档互不重复。
 > 另提供 `resolve_udid(profile)` / `resolve_serial(profile)` 两个单值取值函数。
+>
+> 第 38 轮：`metadata` 的 `device_name` 也按同一 `--profile` 主版本取值（`resolve_device_name` →
+> `DEVICE_NAME_TABLE`，与 `DEVICE_PROFILE_TABLE` 的 product 一一对应）：缺省 / `15` → `iPhone 12 Pro Max`；
+> `16` → `iPhone 13 Pro`；`17` → `iPhone 14 Pro`；`18` → `iPhone 15`；`26` → `iPhone 15 Pro`；
+> 11–14 各一条（见 `DEVICE_NAME_TABLE`）；未知主版本同 `offsets` 表回落 `15` 档。
+> 9 档机型名互不重复；原恒定值 `"iPhone"` 已移除。
 
 ### 1.4 数据传输
 

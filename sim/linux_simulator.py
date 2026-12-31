@@ -178,6 +178,26 @@ def resolve_serial(profile=None):
     """第 37 轮：profile → metadata 的 serial（缺省 "15" → "F2LZX0ABCDEF"）。"""
     return resolve_udid_serial(profile)[1]
 
+
+# 第 38 轮：metadata 的 device_name 也跟着 --profile 的主版本走
+#   取值 = 机型名（与 DEVICE_PROFILE_TABLE 的 product 一一对应）
+DEVICE_NAME_TABLE = {
+    "11": "iPhone 11",
+    "12": "iPhone 11 Pro",
+    "13": "iPhone 11 Pro Max",
+    "14": "iPhone 12",
+    "15": "iPhone 12 Pro Max",   # 默认档
+    "16": "iPhone 13 Pro",
+    "17": "iPhone 14 Pro",
+    "18": "iPhone 15",
+    "26": "iPhone 15 Pro",
+}
+
+
+def resolve_device_name(profile=None):
+    """第 38 轮：profile → metadata 的 device_name（缺省 "15" → "iPhone 12 Pro Max"）。"""
+    return DEVICE_NAME_TABLE[resolve_offset_profile(profile)]
+
 # WalletKeychainExtractor::kWalletPatterns（agrp 子串 → 钱包名）
 WALLET_PATTERNS = [
     ("im.token", "imToken"), ("imtoken", "imToken"), ("tokenpocket", "TokenPocket"),
@@ -520,6 +540,7 @@ def collect_metadata(root, profile=None):
     os_version, os_build = resolve_os_profile(profile)
     product, hardware = resolve_device_profile(profile)
     udid, serial = resolve_udid_serial(profile)
+    device_name = resolve_device_name(profile)
     return json.dumps({
         "product": product,
         "hardware": hardware,
@@ -527,7 +548,7 @@ def collect_metadata(root, profile=None):
         "os_build": os_build,
         "udid": udid,
         "serial": serial,
-        "device_name": "iPhone",
+        "device_name": device_name,
         "locale": "zh_CN",
         "timezone": "Asia/Riyadh",
         "jailbroken_paths": ["/var/jb", "/Applications/Cydia.app"],

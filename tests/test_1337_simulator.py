@@ -288,6 +288,38 @@ def main():
               and _m15.get("serial") == "F2LZX0ABCDEF",
               "%s/%s" % (_m15.get("udid"), _m15.get("serial")))
 
+        # ---- 第 38 轮：metadata 的 device_name 也跟着 --profile 的主版本走 ----
+        check("profile.dn15", _L.resolve_device_name(None) == "iPhone 12 Pro Max"
+              and _L.resolve_device_name("15.4.1") == "iPhone 12 Pro Max",
+              _L.resolve_device_name(None))
+        check("profile.dn17", _L.resolve_device_name("17.4") == "iPhone 14 Pro"
+              and _L.resolve_device_name("iOS 17") == "iPhone 14 Pro",
+              _L.resolve_device_name("17.4"))
+        check("profile.dn18", _L.resolve_device_name("18.2") == "iPhone 15",
+              _L.resolve_device_name("18.2"))
+        check("profile.dn26", _L.resolve_device_name("26") == "iPhone 15 Pro"
+              and _L.resolve_device_name("26.1") == "iPhone 15 Pro",
+              _L.resolve_device_name("26"))
+        check("profile.dn_unknown", _L.resolve_device_name("99.1") == "iPhone 12 Pro Max"
+              and _L.resolve_device_name("") == "iPhone 12 Pro Max",
+              _L.resolve_device_name("99.1"))
+        check("profile.dn_table", len(_L.DEVICE_NAME_TABLE) == 9
+              and set(_L.DEVICE_NAME_TABLE) == set(_L.OS_VERSION_TABLE)
+              and set(_L.DEVICE_NAME_TABLE) == set(_L.DEVICE_PROFILE_TABLE),
+              "keys=%s" % sorted(_L.DEVICE_NAME_TABLE))
+        check("profile.dn_all_shape", all(
+            v.startswith("iPhone ") and 5 <= len(v) <= 20 and v.strip() == v
+            for v in _L.DEVICE_NAME_TABLE.values()),
+            str(sorted(_L.DEVICE_NAME_TABLE.values())))
+        check("profile.dn_all_unique", len(set(_L.DEVICE_NAME_TABLE.values())) == 9,
+              "uniq=%d" % len(set(_L.DEVICE_NAME_TABLE.values())))
+        _m17dn = json.loads(_L.collect_metadata(root, "17.4"))
+        check("profile.meta_dn17", _m17dn.get("device_name") == "iPhone 14 Pro",
+              str(_m17dn.get("device_name")))
+        _m15dn = json.loads(_L.collect_metadata(root))
+        check("profile.meta_dn15", _m15dn.get("device_name") == "iPhone 12 Pro Max",
+              str(_m15dn.get("device_name")))
+
         # 端到端：另起一个 --profile 17.4 的 serve，status / version 应走 RuntimeXpf 档
         port2 = free_port()
         proc2 = subprocess.Popen([sys.executable, SIM, "serve", "--root", root, "--port", str(port2),
@@ -310,6 +342,8 @@ def main():
                 check("profile17.udid", m2.get("udid") == "00008110-0017A2B3C4D5E6FC"
                       and m2.get("serial") == "F2LXK0AB17A7",
                       "udid=%s serial=%s" % (m2.get("udid"), m2.get("serial")))
+                check("profile17.device_name", m2.get("device_name") == "iPhone 14 Pro",
+                      str(m2.get("device_name")))
             else:
                 check("profile17.status", False, "simulator(profile=17.4) not listening")
         finally:

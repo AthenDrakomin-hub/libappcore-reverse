@@ -357,6 +357,31 @@ def main():
     check("udid / serial" in proto and "UDID_SERIAL_TABLE" in proto,
           "PROTOCOL 缺第 37 轮 udid/serial 随 --profile 的说明")
 
+    # ---- 3g. 第 38 轮：metadata 的 device_name 跟着 --profile 走 ----
+    check("DEVICE_NAME_TABLE = {" in sim, "linux_simulator.py 缺 DEVICE_NAME_TABLE（第 38 轮）")
+    check('"15": "iPhone 12 Pro Max",   # 默认档' in sim,
+          "DEVICE_NAME_TABLE 缺默认档 15（iPhone 12 Pro Max）")
+    check('"17": "iPhone 14 Pro",' in sim, "DEVICE_NAME_TABLE 缺 17 档（iPhone 14 Pro）")
+    check('"26": "iPhone 15 Pro",' in sim, "DEVICE_NAME_TABLE 缺 26 档（iPhone 15 Pro）")
+    check("def resolve_device_name(profile=None):" in sim, "缺 resolve_device_name")
+    check("return DEVICE_NAME_TABLE[resolve_offset_profile(profile)]" in sim,
+          "resolve_device_name 未走 resolve_offset_profile 归一")
+    check("device_name = resolve_device_name(profile)" in sim,
+          "collect_metadata 未走 resolve_device_name")
+    check('"device_name": "iPhone",' not in sim,
+          "collect_metadata 仍残留恒定的 device_name 字面量（第 38 轮应走表）")
+    check('"device_name": device_name,' in sim,
+          "collect_metadata 的 device_name 未取表变量")
+    check("DEVICE_NAME_TABLE" in simtest and "resolve_device_name" in simtest,
+          "test_1337_simulator.py 缺 DEVICE_NAME_TABLE / resolve_device_name 表驱动断言（第 38 轮）")
+    check('check("profile.dn17"' in simtest, "test_1337_simulator.py 缺 profile.dn17 断言")
+    check('check("profile.dn_all_unique"' in simtest,
+          "test_1337_simulator.py 缺 device_name 唯一性断言（第 38 轮）")
+    check('check("profile17.device_name"' in simtest,
+          "test_1337_simulator.py 缺 profile17.device_name 端到端断言（第 38 轮）")
+    check("device_name" in proto and "DEVICE_NAME_TABLE" in proto,
+          "PROTOCOL 缺第 38 轮 device_name 随 --profile 的说明")
+
     # PROTOCOL §1.3 取值对照
     check("iOS 主版本" in proto and "17 / 18 / 26" in proto,
           "PROTOCOL 缺 iOS 主版本 → 三段取值对照表")
