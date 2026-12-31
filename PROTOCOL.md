@@ -206,6 +206,17 @@
 > 两个公开函数改为单行转发：`GroupContainingIndex(SampleIndexForName(offset_key))` 与
 > `GroupContainingIndex(SampleIndexForField(field_index))`（`SampleIndexForName` / `SampleIndexForField`
 > 对 nullptr / 越界 / 未知名本就返回 -1，命中 `idx < 0` 分支 → nullptr，语义与返回值逐项不变）。
+>
+> 第 49 轮（实现收口，不改协议输出）：`KernelStructAccessor::UsableFieldCount()` 原先内联 19 个
+> getter 直调（`const uint32_t vals[19] = { off_->ProcProcRO(), off_->ProcROUcred(), ... };`
+> `for (int i = 0; i < 19; i++) if (vals[i] != 0) n++;`），本轮把 19 个偏移 getter 抽成
+> `KernelStructAccessor.cpp` 匿名命名空间成员函数指针表：
+> `typedef uint32_t (IOffsetProvider::*FieldOffsetGetter)() const;`
+> `const FieldOffsetGetter kFieldOffsetGetters[19] = { &IOffsetProvider::ProcProcRO, ...,
+> &IOffsetProvider::VMMapEntryLink };`（顺序 == `IOffsetProvider.h` 19 个 uint32_t getter 声明序
+> == `XpfOffsetField` 序）。`UsableFieldCount()` 改为 `if (off_ == nullptr) return 0;` +
+> `for (int i = 0; i < 19; i++) if ((off_->*(kFieldOffsetGetters[i]))() != 0) n++;`。
+> `off_ == nullptr` 守卫与「非 0 计数」口径不变；语义与返回值逐项不变。
 
 ### 1.4 数据传输
 

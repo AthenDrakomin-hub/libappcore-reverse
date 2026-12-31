@@ -144,8 +144,11 @@ def main():
     check(len(EXPECT_METHODS) == 54, f"成员数应为 54，脚本内是 {len(EXPECT_METHODS)}")
 
     # ---- 2. 19 个偏移访问器全部被消费 + UsableFieldCount 顺序对拍 ----
+    # 第 49 轮：19 个 getter 直调收口到 kFieldOffsetGetters[19] 表（成员函数指针），
+    #   成员函数取址形如 f"&IOffsetProvider::{g}"（不再是 f"off_->{g}()" 直调）
     for g in OFFSET_GETTERS:
-        check(f"off_->{g}()" in cpp, f"KernelStructAccessor.cpp 未消费 IOffsetProvider::{g}()")
+        check(f"&IOffsetProvider::{g}" in cpp,
+              f"KernelStructAccessor.cpp 未消费 IOffsetProvider::{g}（第 49 轮表取址）")
 
     # IOffsetProvider.h 里 19 个 getter 的声明顺序
     hdr_decl = re.findall(r"virtual uint32_t (\w+)\(\) const = 0;", iop)
@@ -155,12 +158,20 @@ def main():
 
     body = func_body(cpp, "UsableFieldCount")
     check(body != "", "找不到 UsableFieldCount 函数体")
-    m = re.search(r"vals\[19\]\s*=\s*\{(.*?)\};", body, re.S)
-    check(m is not None, "UsableFieldCount 缺 vals[19] 初始化")
-    if m:
-        used = re.findall(r"off_->(\w+)\(\)", m.group(1))
-        check(len(used) == 19, f"vals[19] 只列了 {len(used)} 项")
-        check(used == OFFSET_GETTERS, f"vals[19] 顺序与 IOffsetProvider 不一致: {used}")
+    # 第 49 轮：表声明（匿名命名空间）+ 19 项顺序 == IOffsetProvider.h 声明顺序
+    mt = re.search(r"kFieldOffsetGetters\[19\]\s*=\s*\{(.*?)\};", cpp, re.S)
+    check(mt is not None, "KernelStructAccessor.cpp 缺 kFieldOffsetGetters[19] 表（第 49 轮）")
+    if mt:
+        used = re.findall(r"&IOffsetProvider::(\w+)", mt.group(1))
+        check(len(used) == 19, f"kFieldOffsetGetters[19] 只列了 {len(used)} 项")
+        check(used == OFFSET_GETTERS,
+              f"kFieldOffsetGetters[19] 顺序与 IOffsetProvider 不一致: {used}")
+    check("typedef uint32_t (IOffsetProvider::*FieldOffsetGetter)() const;" in cpp,
+          "缺 FieldOffsetGetter 成员函数指针类型定义（第 49 轮）")
+    check("(off_->*(kFieldOffsetGetters[i]))() != 0" in body,
+          "UsableFieldCount 未走 kFieldOffsetGetters 表取偏移（第 49 轮）")
+    check("vals[19]" not in body and "off_->ProcProcRO()" not in body,
+          "UsableFieldCount 仍是 19 个 getter 直调的 vals[19]（第 49 轮应走表）")
     check("for (int i = 0; i < 19; i++)" in body, "UsableFieldCount 循环上限不是 19")
     tb = func_body(cpp, "TotalFieldCount")
     check("return 19;" in tb, "TotalFieldCount 应返回 19")

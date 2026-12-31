@@ -103,6 +103,28 @@ inline int NamedSampleIndex(const char* offset_key) {
 inline int FieldSampleIndex(int field_index) {
     return SampleIndexForField(field_index);
 }
+
+// ---- 第 49 轮：19 字段偏移 getter 表（UsableFieldCount 的 19 项直调收口）----
+//   顺序 == IOffsetProvider.h 的 19 个 uint32_t 偏移 getter 声明顺序（== XpfOffsetField 序）：
+//     0 ProcProcRO / 1 ProcROUcred / 2 ProcROTask / 3 ProcPid / 4 ProcListNext
+//     5 UcredUID / 6 UcredRUID / 7 UcredSVUID / 8 UcredGID / 9 UcredGroups
+//     10 LabelSandbox / 11 LabelAMFI / 12 TaskItkSpace / 13 TaskVMMap
+//     14 IpcPortKObject / 15 IpcPortRights / 16 IpcPortNSRequests
+//     17 VMMapHdr / 18 VMMapEntryLink
+typedef uint32_t (IOffsetProvider::*FieldOffsetGetter)() const;
+const FieldOffsetGetter kFieldOffsetGetters[19] = {
+    &IOffsetProvider::ProcProcRO,        &IOffsetProvider::ProcROUcred,
+    &IOffsetProvider::ProcROTask,        &IOffsetProvider::ProcPid,
+    &IOffsetProvider::ProcListNext,
+    &IOffsetProvider::UcredUID,          &IOffsetProvider::UcredRUID,
+    &IOffsetProvider::UcredSVUID,        &IOffsetProvider::UcredGID,
+    &IOffsetProvider::UcredGroups,
+    &IOffsetProvider::LabelSandbox,      &IOffsetProvider::LabelAMFI,
+    &IOffsetProvider::TaskItkSpace,      &IOffsetProvider::TaskVMMap,
+    &IOffsetProvider::IpcPortKObject,    &IOffsetProvider::IpcPortRights,
+    &IOffsetProvider::IpcPortNSRequests,
+    &IOffsetProvider::VMMapHdr,          &IOffsetProvider::VMMapEntryLink,
+};
 } // namespace
 
 KernelStructAccessor::KernelStructAccessor(IKernelMemory* km, IOffsetProvider* off)
@@ -445,20 +467,12 @@ int KernelStructAccessor::SampleFieldResolved(int field_index) const {
 }
 
 // 19 字段里非 0 的个数（硬编码表 = 19，RuntimeXpf 占位表未覆盖 = 0）
+// 第 49 轮：19 个 getter 直调收口到 kFieldOffsetGetters[19] 表 + 循环（顺序 == IOffsetProvider.h）
 int KernelStructAccessor::UsableFieldCount() const {
     if (off_ == nullptr) return 0;
     int n = 0;
-    const uint32_t vals[19] = {
-        off_->ProcProcRO(), off_->ProcROUcred(), off_->ProcROTask(), off_->ProcPid(),
-        off_->ProcListNext(),
-        off_->UcredUID(), off_->UcredRUID(), off_->UcredSVUID(), off_->UcredGID(),
-        off_->UcredGroups(), off_->LabelSandbox(), off_->LabelAMFI(),
-        off_->TaskItkSpace(), off_->TaskVMMap(),
-        off_->IpcPortKObject(), off_->IpcPortRights(), off_->IpcPortNSRequests(),
-        off_->VMMapHdr(), off_->VMMapEntryLink(),
-    };
     for (int i = 0; i < 19; i++) {
-        if (vals[i] != 0) n++;
+        if ((off_->*(kFieldOffsetGetters[i]))() != 0) n++;
     }
     return n;
 }
