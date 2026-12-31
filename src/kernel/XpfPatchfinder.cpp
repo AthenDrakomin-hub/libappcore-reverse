@@ -197,44 +197,41 @@ bool XpfPatchfinder::ResolveItem(void* dict, const char* itemName, uint64_t* out
     return true;
 }
 
-int XpfPatchfinder::ResolveOffsetSet(void* dict, uint64_t* out_values, bool* out_ok) {
-    if (!out_values || !out_ok) return 0;
-    memset(out_values, 0, sizeof(uint64_t) * kXpfFieldCount);
-    memset(out_ok, 0, sizeof(bool) * kXpfFieldCount);
-
+// 把 names[0..count) 里非空项逐个用 pf.ResolveItem 解析, 命中则写 out_values[i] / out_ok[i];
+// 返回命中数（ResolveOffsetSet 19 项 / ResolveGlobals 14 项共用）
+static int ResolveNamesInto(XpfPatchfinder& pf, void* dict,
+                            const char* const* names, int count,
+                            uint64_t* out_values, bool* out_ok,
+                            const char* tag) {
     int resolved = 0;
-    for (int i = 0; i < kXpfFieldCount; i++) {
-        const char* name = kOffsetItemNames[i];
+    for (int i = 0; i < count; i++) {
+        const char* name = names[i];
         if (!name) continue;                       // xpf 字典无同名项 → 留给 lara.offset 覆盖
         uint64_t v = 0;
-        if (ResolveItem(dict, name, &v)) {
+        if (pf.ResolveItem(dict, name, &v)) {
             out_values[i] = v;
             out_ok[i] = true;
             resolved++;
         }
     }
-    printf("[*] XpfPatchfinder: resolve_offset_set → %d/%d\n", resolved, (int)kXpfFieldCount);
+    printf("[*] XpfPatchfinder: %s → %d/%d\n", tag, resolved, count);
     return resolved;
+}
+
+int XpfPatchfinder::ResolveOffsetSet(void* dict, uint64_t* out_values, bool* out_ok) {
+    if (!out_values || !out_ok) return 0;
+    memset(out_values, 0, sizeof(uint64_t) * kXpfFieldCount);
+    memset(out_ok, 0, sizeof(bool) * kXpfFieldCount);
+    return ResolveNamesInto(*this, dict, kOffsetItemNames, (int)kXpfFieldCount,
+                            out_values, out_ok, "resolve_offset_set");
 }
 
 int XpfPatchfinder::ResolveGlobals(void* dict, uint64_t* out_values, bool* out_ok) {
     if (!out_values || !out_ok) return 0;
     memset(out_values, 0, sizeof(uint64_t) * kXpfGlobalCount);
     memset(out_ok, 0, sizeof(bool) * kXpfGlobalCount);
-
-    int resolved = 0;
-    for (int i = 0; i < kXpfGlobalCount; i++) {
-        const char* name = kGlobalItemNames[i];
-        if (!name) continue;
-        uint64_t v = 0;
-        if (ResolveItem(dict, name, &v)) {
-            out_values[i] = v;
-            out_ok[i] = true;
-            resolved++;
-        }
-    }
-    printf("[*] XpfPatchfinder: resolve_globals → %d/%d\n", resolved, (int)kXpfGlobalCount);
-    return resolved;
+    return ResolveNamesInto(*this, dict, kGlobalItemNames, (int)kXpfGlobalCount,
+                            out_values, out_ok, "resolve_globals");
 }
 
 const char* XpfPatchfinder::LastError() const {

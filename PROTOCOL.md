@@ -407,6 +407,25 @@
 > 边界/keyclass 大端 0x01020304/ciphertext 越界置 0/版本三档 7 例/QueryKeychainVersionValue 三分支
 > （prepare 失败不写 out 不 finalize、无行 finalize 1 次、有行写 out 且 finalize 1 次）+ 空指针守卫）。
 > 解密语义与对外协议输出不变。
+>
+> 第 62 轮（实现收口，不改协议输出）：`src/kernel/XpfPatchfinder.cpp` 解析循环收口。
+> 新增匿名命名空间（文件内链接）`static int ResolveNamesInto(XpfPatchfinder& pf, void* dict,
+> const char* const* names, int count, uint64_t* out_values, bool* out_ok, const char* tag)`：
+> 体内 `int resolved = 0; for (int i = 0; i < count; i++) { const char* name = names[i];
+> if (!name) continue; uint64_t v = 0; if (pf.ResolveItem(dict, name, &v)) { out_values[i] = v;
+> out_ok[i] = true; resolved++; } } printf("[*] XpfPatchfinder: %s → %d/%d\n", tag, resolved, count);
+> return resolved;`（不做 memset，清零留在调用点）。`ResolveOffsetSet` 由「19 项循环体」改为「空指针守卫
+> + 两条 `memset(..., kXpfFieldCount)` + `return ResolveNamesInto(*this, dict, kOffsetItemNames,
+> (int)kXpfFieldCount, out_values, out_ok, "resolve_offset_set");`」；`ResolveGlobals` 由「14 项循环体」
+> 改为同形，实参 `kGlobalItemNames` / `(int)kXpfGlobalCount` / `"resolve_globals"`。两函数体内 `for (int i`、
+> `ResolveItem(dict`、`resolved`、`printf` 均已清零；`ResolveItem` 成员定义位置不变（helper 在其后、
+> 两个调用点之前），全文件 `pf.ResolveItem(dict, name, &v)` 1 处、`ResolveNamesInto(` 计 3（1 定义 + 2 调用）。
+> 新增 `tests/test_xpf_patchfinder_refactor.py`（53 断言：helper 签名与 11 条体形态 + 两调用点守卫/memset/
+> 转调实参逐项 + 反向断言旧循环体清零 + 表定义与枚举存在 + 计数与位置序 ResolveItem < ResolveNamesInto <
+> ResolveOffsetSet < ResolveGlobals + Linux 探针抽 helper 原文配最小 `XpfPatchfinder` stub（只认 kernel*
+> 前缀）真编译真跑：6 项混合表（命中 3、ResolveItem 调 5 次、nullptr 项 skip 不调、未命中项 out 不动）、
+> count=0、全 nullptr 表、全命中 2/2、dict 透传、printf 输出 `resolve_offset_set → 3/6` 与
+> `resolve_globals → 2/2`）。解析语义与对外协议输出不变。
 
 ### 1.4 数据传输
 
