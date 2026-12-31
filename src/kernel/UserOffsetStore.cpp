@@ -257,6 +257,120 @@ const char* const* UserOffsetStore::OffsetNames(int* count) {
     return kOffsetFieldNames;
 }
 
+// ---- 样本全部 80 个 off_* 偏移键（第 16 轮）---------------------------------
+// 顺序 = 样本 libuiopsersvc strings 出现顺序：
+//   :1312-1335（#0-#23，24 项）+ :1365-1420（#24-#79，56 项）
+// 全部原串，一字不改。
+static const char* const kSampleOffsetNames[] = {
+    // ---- :1312-1335（thread / proc / ucred / task / vm_object）----
+    "off_thread_t_tro",                    // #0
+    "off_thread_ro_tro_proc",              // #1
+    "off_thread_ro_tro_task",              // #2
+    "off_thread_ctid",                     // #3
+    "off_thread_options",                  // #4
+    "off_thread_mutex_lck_mtx_data",       // #5
+    "off_thread_machine_kstackptr",        // #6
+    "off_thread_machine_jop_pid",          // #7
+    "off_thread_machine_rop_pid",          // #8
+    "off_thread_guard_exc_info_code",      // #9
+    "off_thread_ast",                      // #10
+    "off_thread_task_threads_next",        // #11
+    "off_proc_p_proc_ro",                  // #12
+    "off_proc_p_pid",                      // #13
+    "off_proc_p_fd",                       // #14
+    "off_proc_p_flag",                     // #15
+    "off_proc_p_textvp",                   // #16
+    "off_proc_p_name",                     // #17
+    "off_proc_ro_pr_task",                 // #18
+    "off_ucred_cr_label",                  // #19
+    "off_task_itk_space",                  // #20
+    "off_task_threads_next",               // #21
+    "off_task_task_exc_guard",             // #22
+    "off_vm_object_ref_count",             // #23
+    // ---- :1365-1420（inpcb / socket / protosw / kalloc / thread / proc /
+    //                  filedesc / fileglob / vnode / mount / namecache /
+    //                  arm_saved_state / ipc / arm_kernel_saved_state /
+    //                  vm_map / vm_object / vm_named_entry / label）----
+    "off_inpcb_inp_list_le_next",          // #24
+    "off_inpcb_inp_pcbinfo",               // #25
+    "off_inpcb_inp_socket",                // #26
+    "off_inpcb_inp_depend6_inp6_icmp6filt",// #27
+    "off_inpcb_inp_depend6_inp6_chksum",   // #28
+    "off_inpcbinfo_ipi_zone",              // #29
+    "off_socket_so_usecount",              // #30
+    "off_socket_so_proto",                 // #31
+    "off_socket_so_background_thread",     // #32
+    "off_protosw_pr_input",                // #33
+    "off_kalloc_type_view_kt_zv_zv_name",  // #34
+    "off_thread_machine_upcb",             // #35
+    "off_thread_machine_contextdata",      // #36
+    "off_thread_mach_exc_info_code",       // #37
+    "off_thread_mach_exc_info_os_reason",  // #38
+    "off_thread_mach_exc_info_exception_type", // #39
+    "off_proc_p_list_le_next",             // #40
+    "off_proc_p_list_le_prev",             // #41
+    "off_proc_ro_p_ucred",                 // #42
+    "off_task_map",                        // #43
+    "off_filedesc_fd_ofiles",              // #44
+    "off_filedesc_fd_cdir",                // #45
+    "off_fileproc_fp_glob",                // #46
+    "off_fileglob_fg_data",                // #47
+    "off_fileglob_fg_flag",                // #48
+    "off_vnode_v_ncchildren_tqh_first",    // #49
+    "off_vnode_v_nclinks_lh_first",        // #50
+    "off_vnode_v_parent",                  // #51
+    "off_vnode_v_data",                    // #52
+    "off_vnode_v_name",                    // #53
+    "off_vnode_v_usecount",                // #54
+    "off_vnode_v_iocount",                 // #55
+    "off_vnode_v_writecount",              // #56
+    "off_vnode_v_flag",                    // #57
+    "off_vnode_v_mount",                   // #58
+    "off_mount_mnt_flag",                  // #59
+    "off_namecache_nc_vp",                 // #60
+    "off_namecache_nc_child_tqe_next",     // #61
+    "off_arm_saved_state64_lr",            // #62
+    "off_arm_saved_state64_pc",            // #63
+    "off_arm_saved_state_uss_ss_64",       // #64
+    "off_ipc_space_is_table",              // #65
+    "off_ipc_entry_ie_object",             // #66
+    "off_ipc_port_ip_kobject",             // #65/#66 之后的 #67
+    "off_arm_kernel_saved_state_sp",       // #68
+    "off_vm_map_hdr",                      // #69
+    "off_vm_map_header_nentries",          // #70
+    "off_vm_map_entry_links_next",         // #71
+    "off_vm_map_entry_vme_object_or_delta",// #72
+    "off_vm_map_entry_vme_alias",          // #73
+    "off_vm_map_header_links_next",        // #74
+    "off_vm_object_vo_un1_vou_size",       // #75
+    "off_vm_named_entry_backing_copy",     // #76
+    "off_vm_named_entry_size",             // #77
+    "off_label_l_perpolicy_amfi",          // #78
+    "off_label_l_perpolicy_sandbox",       // #79
+};
+
+const char* const* UserOffsetStore::SampleOffsetNames(int* count) {
+    if (count) *count = (int)(sizeof(kSampleOffsetNames) / sizeof(kSampleOffsetNames[0]));
+    return kSampleOffsetNames;
+}
+
+int UserOffsetStore::LoadSampleOffsets(uint64_t* out_values, bool* out_found) {
+    int n = (int)(sizeof(kSampleOffsetNames) / sizeof(kSampleOffsetNames[0]));
+    return LoadAll(kSampleOffsetNames, n, out_values, out_found);
+}
+
+int UserOffsetStore::SaveSampleOffsets(const uint64_t* values, const bool* has) {
+    if (!values) return 0;
+    int n = (int)(sizeof(kSampleOffsetNames) / sizeof(kSampleOffsetNames[0]));
+    int saved = 0;
+    for (int i = 0; i < n; i++) {
+        if (!has || has[i]) {
+            if (Save(kSampleOffsetNames[i], values[i])) saved++;
+        }
+    }
+    return saved;
+}
+
 // ---- lara.* 全局键（样本 :1301-1308）----------------------------------------
 // 顺序: kernprocoff / allprocoff / rootvnodeoff / kernproc_size /
 //       mac_proc_enforce_off / t1sz_boot

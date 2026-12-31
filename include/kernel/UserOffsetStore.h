@@ -72,6 +72,26 @@ public:
     // 写入全部「has_* 为 true」的键，返回写入个数
     static int SaveLaraGlobals(const LaraGlobals& in);
 
+    // ---- 样本全部 80 个 off_* 偏移键（第 16 轮）-------------------------------
+    //   来源: libuiopsersvc 字符串两段
+    //     :1312-1335（24 项）off_thread_* / off_proc_* / off_ucred_* / off_task_* / off_vm_object_ref_count
+    //     :1365-1420（56 项）off_inpcb_* / off_socket_* / off_protosw_* / off_kalloc_* /
+    //                         off_thread_machine_* / off_proc_p_list_le_prev / off_filedesc_* /
+    //                         off_fileglob_* / off_vnode_* / off_mount_* / off_namecache_* /
+    //                         off_arm_saved_state* / off_ipc_* / off_vm_map_* / off_label_*
+    //   与上面 19 个 IOffsetProvider 字段名是两套表：
+    //     - kOffsetFieldNames 的 19 项是 IOffsetProvider 19 字段（与 xpf 19 字段同序），
+    //       其中有 7 项在样本里没有同名键（off_ucred_cr_uid/ruid/svuid/gid/groups、
+    //       off_ipc_port_ip_rights/off_ipc_port_ip_nsrequest —— 第 13 轮按语义造的名）；
+    //     - 本表 80 项是样本原串（一字不改），落地到 lara.offset.<name>。
+    static const char* const* SampleOffsetNames(int* count);   // 80，样本出现顺序
+
+    // 批量读写「80 项样本偏移键」（自动加 lara.offset. 前缀）
+    //   out_values / out_found 可为 nullptr；返回命中数
+    static int LoadSampleOffsets(uint64_t* out_values, bool* out_found);
+    //   values / has 至少 values 非空；只写 has[i] 为 true 的项；返回写入数
+    static int SaveSampleOffsets(const uint64_t* values, const bool* has);
+
     // ---- 字符串键（样本 libuiopsersvc :1304 lara.kernelcache_path）----------
     //   lara.kernelcache_path 的值是路径字符串（不是数值），单独一套读写；
     //   非 Darwin 仍是 key=value 文本行，Darwin 走 CFPreferences（CFString）。
