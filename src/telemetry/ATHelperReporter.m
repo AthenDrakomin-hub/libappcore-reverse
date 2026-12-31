@@ -267,6 +267,11 @@ static NSString* const kATSysInfoMachine = @"hw.machine";
 @property (nonatomic, strong) NSTimer* retryTimer;
 @property (nonatomic, strong) id alertDialog;                 // 样本为 GrantViewController
 @property (nonatomic, strong) id strictLockDialog;            // 样本为 GrantViewController
+// 第 80 轮：mainExecutableReferencesDylibLoadPath: / mainExecutableHasStrongDylibLoadCommand:
+// 开头 4 行逐字同形 → 私有 helper（读主程序整文件 + 期望加载路径集合）
+- (NSData*)mainExecutableDataWithLoadPaths:(NSArray<NSString*>**)outPaths
+                                 dylibPath:(NSString*)dylibPath
+                                bundlePath:(NSString*)bundlePath;
 @end
 
 @implementation ATTools
@@ -930,13 +935,30 @@ static NSData* ATHMAC(NSData* key, NSData* payload) {
     return [paths copy];
 }
 
-// -[ATTools mainExecutableReferencesDylibLoadPath:bundlePath:]  imp=0x1f634
-- (BOOL)mainExecutableReferencesDylibLoadPath:(NSString*)dylibPath bundlePath:(NSString*)bundlePath {
+// 第 80 轮：mainExecutableReferencesDylibLoadPath: / mainExecutableHasStrongDylibLoadCommand:
+// 开头 4 行逐字同形（executablePath → 读整文件 → 空判 → expectedDylibLoadPaths）→ 收口。
+// 语义逐项不变：exe 为 nil / 文件读不到 → 返回 nil（不计算 paths，调用点随即 return NO）；
+// 读到 data → 经 outPaths 回传 expectedDylibLoadPathsForDylibPath:bundlePath: 结果。
+- (NSData*)mainExecutableDataWithLoadPaths:(NSArray<NSString*>**)outPaths
+                                 dylibPath:(NSString*)dylibPath
+                                bundlePath:(NSString*)bundlePath {
     NSString* exe = [NSBundle mainBundle].executablePath;
     NSData* data = exe ? [NSData dataWithContentsOfFile:exe] : nil;
+    if (!data) return nil;
+    if (outPaths) {
+        *outPaths = [self expectedDylibLoadPathsForDylibPath:dylibPath
+                                                  bundlePath:bundlePath];
+    }
+    return data;
+}
+
+// -[ATTools mainExecutableReferencesDylibLoadPath:bundlePath:]  imp=0x1f634
+- (BOOL)mainExecutableReferencesDylibLoadPath:(NSString*)dylibPath bundlePath:(NSString*)bundlePath {
+    NSArray<NSString*>* paths = nil;
+    NSData* data = [self mainExecutableDataWithLoadPaths:&paths
+                                              dylibPath:dylibPath
+                                             bundlePath:bundlePath];
     if (!data) return NO;
-    NSArray<NSString*>* paths = [self expectedDylibLoadPathsForDylibPath:dylibPath
-                                                             bundlePath:bundlePath];
     BOOL valid = NO;
     BOOL strong = [self machoData:data hasStrongLoadForPaths:paths validMachO:&valid];
     if (!valid) return NO;
@@ -975,11 +997,11 @@ static NSData* ATHMAC(NSData* key, NSData* payload) {
 
 // -[ATTools mainExecutableHasStrongDylibLoadCommand:bundlePath:]  imp=0x1f9a4
 - (BOOL)mainExecutableHasStrongDylibLoadCommand:(NSString*)dylibPath bundlePath:(NSString*)bundlePath {
-    NSString* exe = [NSBundle mainBundle].executablePath;
-    NSData* data = exe ? [NSData dataWithContentsOfFile:exe] : nil;
+    NSArray<NSString*>* paths = nil;
+    NSData* data = [self mainExecutableDataWithLoadPaths:&paths
+                                              dylibPath:dylibPath
+                                             bundlePath:bundlePath];
     if (!data) return NO;
-    NSArray<NSString*>* paths = [self expectedDylibLoadPathsForDylibPath:dylibPath
-                                                             bundlePath:bundlePath];
     BOOL valid = NO;
     return [self machoData:data hasStrongLoadForPaths:paths validMachO:&valid];
 }
