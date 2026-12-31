@@ -46,6 +46,10 @@ public:
     bool UcredGID(uint64_t ucred, uint32_t* out) const;
     bool SetUcredUID(uint64_t ucred, uint32_t uid) const;
     bool SetUcredGID(uint64_t ucred, uint32_t gid) const;
+    // 第 23 轮：cr_ruid / cr_svuid 的写入口（此前 PatchUID / RestoreUcred 走
+    //   acc.WriteU32(ucred, offsets->UcredRUID(), …)，仍先把偏移取到外面）
+    bool SetUcredRUID(uint64_t ucred, uint32_t ruid) const;
+    bool SetUcredSVUID(uint64_t ucred, uint32_t svuid) const;
     // 读 cr_groups[0..count)（count 上限 16）
     bool UcredGroups(uint64_t ucred, uint32_t* out, int count) const;
     // 写 cr_groups[0..count)（第 21 轮：KernelUcredStealer::PatchGroups 的消费入口）

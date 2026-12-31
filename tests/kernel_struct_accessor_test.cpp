@@ -247,6 +247,25 @@ int main() {
         CHECK(acc.SetUcredGID(UCRED, 0));
         CHECK(acc.UcredUID(UCRED, &d) && d == 0);
         CHECK(acc.UcredGID(UCRED, &d) && d == 0);
+        // 第 23 轮：SetUcredRUID / SetUcredSVUID（写后读回 0）
+        CHECK(acc.SetUcredRUID(UCRED, 0));
+        CHECK(acc.SetUcredSVUID(UCRED, 0));
+        CHECK(acc.UcredRUID(UCRED, &d) && d == 0);
+        CHECK(acc.UcredSVUID(UCRED, &d) && d == 0);
+        // 写非 0 值再读回（防退化：setter 不能忽略入参）
+        CHECK(acc.SetUcredRUID(UCRED, 777));
+        CHECK(acc.SetUcredSVUID(UCRED, 888));
+        CHECK(acc.UcredRUID(UCRED, &d) && d == 777);
+        CHECK(acc.UcredSVUID(UCRED, &d) && d == 888);
+        CHECK(acc.SetUcredRUID(UCRED, 0));
+        CHECK(acc.SetUcredSVUID(UCRED, 0));
+        CHECK(!acc.SetUcredRUID(0, 1));          // base == 0 → false，不写
+        CHECK(!acc.SetUcredSVUID(0, 1));
+        {
+            KernelStructAccessor accNullOff(nullptr, nullptr);
+            CHECK(!accNullOff.SetUcredRUID(UCRED, 1));   // off_ == nullptr → false
+            CHECK(!accNullOff.SetUcredSVUID(UCRED, 1));
+        }
 
         CHECK(acc.TaskItkSpace(TASK, &v) && v == 0xcc00);
         CHECK(acc.TaskVMMap(TASK, &v) && v == 0xdd00);
@@ -359,6 +378,13 @@ int main() {
         CHECK(!acc17.VMMapEntryLink(ENTRY, &v));
         CHECK(km17.read_calls == before);           // 0 偏移不下发读请求
         CHECK(!acc17.SetUcredUID(UCRED, 0));
+        // 第 23 轮：占位表（RUID/SVUID 偏移 0）→ setter 返回 false 且不下发写请求
+        {
+            int wbefore = km17.write_calls;
+            CHECK(!acc17.SetUcredRUID(UCRED, 0));
+            CHECK(!acc17.SetUcredSVUID(UCRED, 0));
+            CHECK(km17.write_calls == wbefore);
+        }
         {
             uint32_t zg[4] = {0};
             int wbefore = km17.write_calls;

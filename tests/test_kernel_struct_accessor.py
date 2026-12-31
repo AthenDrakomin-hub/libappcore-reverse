@@ -47,7 +47,7 @@ EXPECT_METHODS = [
     "ProcPid", "ProcProcRO", "ProcListNext",
     "ProcROUcred", "ProcROTask",
     "UcredUID", "UcredRUID", "UcredSVUID", "UcredGID",
-    "SetUcredUID", "SetUcredGID", "UcredGroups", "SetUcredGroups",
+    "SetUcredUID", "SetUcredGID", "SetUcredRUID", "SetUcredSVUID", "UcredGroups", "SetUcredGroups",
     "UcredLabelSandbox", "UcredLabelAMFI",
     "TaskItkSpace", "TaskVMMap",
     "IpcPortKObject", "IpcPortRights", "IpcPortNSRequests",
@@ -106,7 +106,7 @@ def main():
     check(impl == set(EXPECT_METHODS),
           f".cpp 方法集合与期望不符: 多 {sorted(impl - set(EXPECT_METHODS))} / "
           f"少 {sorted(set(EXPECT_METHODS) - impl)}")
-    check(len(EXPECT_METHODS) == 38, f"成员数应为 38，脚本内是 {len(EXPECT_METHODS)}")
+    check(len(EXPECT_METHODS) == 40, f"成员数应为 40，脚本内是 {len(EXPECT_METHODS)}")
 
     # ---- 2. 19 个偏移访问器全部被消费 + UsableFieldCount 顺序对拍 ----
     for g in OFFSET_GETTERS:

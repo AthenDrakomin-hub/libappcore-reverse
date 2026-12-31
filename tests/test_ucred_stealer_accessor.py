@@ -122,15 +122,28 @@ def main():
         check(g in bu, f"BackupUcred 的 accessor 分支缺 {g}")
     pu = func_body(cpp, "PatchUID")
     check("acc.SetUcredUID(ucred, 0)" in pu, "PatchUID 未走 SetUcredUID(ucred, 0)")
+    # 第 23 轮：RUID / SVUID 改走 KernelStructAccessor::SetUcredRUID / SetUcredSVUID
+    check("acc.SetUcredRUID(ucred, 0)" in pu, "PatchUID 未走 SetUcredRUID(ucred, 0)")
+    check("acc.SetUcredSVUID(ucred, 0)" in pu, "PatchUID 未走 SetUcredSVUID(ucred, 0)")
     check("acc.SetUcredGID(ucred, 0)" in pu, "PatchUID 未走 SetUcredGID(ucred, 0)")
+    check("acc.WriteU32(ucred, offsets->UcredRUID(), 0)" not in pu,
+          "PatchUID 仍残留 offsets->UcredRUID() 外取偏移写法")
+    check("acc.WriteU32(ucred, offsets->UcredSVUID(), 0)" not in pu,
+          "PatchUID 仍残留 offsets->UcredSVUID() 外取偏移写法")
     ru = func_body(cpp, "RestoreUcred")
-    check("acc.WriteU32(ucred, offsets->UcredUID(), orig_uid_)" in ru,
-          "RestoreUcred 未走 acc.WriteU32(UcredUID)")
+    check("acc.SetUcredUID(ucred, orig_uid_)" in ru, "RestoreUcred 未走 SetUcredUID")
+    check("acc.SetUcredRUID(ucred, orig_ruid_)" in ru, "RestoreUcred 未走 SetUcredRUID")
+    check("acc.SetUcredSVUID(ucred, orig_svuid_)" in ru, "RestoreUcred 未走 SetUcredSVUID")
+    check("acc.SetUcredGID(ucred, orig_gid_)" in ru, "RestoreUcred 未走 SetUcredGID")
 
-    # KernelStructAccessor 新增 SetUcredGroups（第 21 轮）
+    # KernelStructAccessor 新增 SetUcredGroups（第 21 轮）+ SetUcredRUID/SVUID（第 23 轮）
     check("SetUcredGroups" in acc_h, "KernelStructAccessor.h 缺 SetUcredGroups")
     check("KernelStructAccessor::SetUcredGroups(" in acc_cpp,
           "KernelStructAccessor.cpp 缺 SetUcredGroups 实现")
+    for setter in ("SetUcredRUID", "SetUcredSVUID"):
+        check(setter in acc_h, f"KernelStructAccessor.h 缺 {setter}")
+        check(f"KernelStructAccessor::{setter}(" in acc_cpp,
+              f"KernelStructAccessor.cpp 缺 {setter} 实现")
 
     # ---- 5. 编译 + 运行 C++ 单测 ----
     check(TEST_CPP.exists(), "tests/ucred_stealer_accessor_test.cpp 不存在")

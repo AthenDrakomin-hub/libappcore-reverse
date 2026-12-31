@@ -126,6 +126,17 @@ bool KernelStructAccessor::SetUcredGID(uint64_t ucred, uint32_t gid) const {
     return WriteU32(ucred, off_->UcredGID(), gid);
 }
 
+// 第 23 轮：cr_ruid / cr_svuid 的写入口（偏移 0 → WriteU32 早退，不写）
+bool KernelStructAccessor::SetUcredRUID(uint64_t ucred, uint32_t ruid) const {
+    if (off_ == nullptr) return false;
+    return WriteU32(ucred, off_->UcredRUID(), ruid);
+}
+
+bool KernelStructAccessor::SetUcredSVUID(uint64_t ucred, uint32_t svuid) const {
+    if (off_ == nullptr) return false;
+    return WriteU32(ucred, off_->UcredSVUID(), svuid);
+}
+
 // cr_groups[0..count)：连续 count 个 uint32（count 上限 16，见头文件）
 bool KernelStructAccessor::UcredGroups(uint64_t ucred, uint32_t* out, int count) const {
     if (off_ == nullptr || out == nullptr || count <= 0 || count > 16) return false;
