@@ -415,9 +415,13 @@ def main():
     check("ReadSampleU64(base, FieldSampleIndex(field_index), out)" in b,
           "ReadSampleFieldU64 未走 FieldSampleIndex → ReadSampleU64（第 47 轮）")
     b = func_body(acc_cpp, "SampleFieldResolved")
-    check("off_ == nullptr" in b and "idx < 0 || idx >= 80" in b and
+    check("off_ == nullptr" in b and "idx < 0" in b and
           "off_->SampleFieldFound(idx)" in b,
           "SampleFieldResolved 缺 off_/idx 守卫或未用 SampleFieldFound")
+    check("FieldSampleIndex(field_index)" in b,
+          "SampleFieldResolved 未走 FieldSampleIndex（第 51 轮）")
+    check("SampleIndexForField(" not in b and "idx >= 80" not in b,
+          "SampleFieldResolved 仍直调 SampleIndexForField 或保留恒假的 idx >= 80 守卫（第 51 轮）")
 
     # 第 30 轮：ReadSampleFieldU32（字段级 4 字节读）
     b = func_body(acc_cpp, "ReadSampleFieldU32")

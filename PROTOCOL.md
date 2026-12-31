@@ -229,6 +229,13 @@
 > `if (out/groups == nullptr) return false; uint32_t off = UcredGroupsOffsetFor(off_, ucred, count);
 > if (off == 0) return false; return ReadBytes/WriteBytes(km_, ucred + off, ...);`。
 > 空指针判定先后次序略调（纯判定、无副作用），返回值与读写行为逐项不变。
+>
+> 第 51 轮（实现收口，不改协议输出）：`KernelStructAccessor::SampleFieldResolved` 原先写
+> `int idx = SampleIndexForField(field_index); if (idx < 0 || idx >= 80) return 0;`，本轮改为
+> `int idx = FieldSampleIndex(field_index); if (idx < 0) return 0;`（与第 47 轮三个字段级入口同走
+> `FieldSampleIndex`）。`SampleIndexForField` 只返回 -1 或 0..79（`SampleIndexForField` 越界 →
+> -1；`SampleIndexForName` 上限 = 80 项），`idx >= 80` 恒假，去掉等价。`off_ == nullptr` 守卫与
+> `SampleFieldFound(idx) ? 1 : 0` 口径不变；语义与返回值逐项不变。
 
 ### 1.4 数据传输
 

@@ -469,10 +469,12 @@ bool KernelStructAccessor::ReadSampleFieldU32(uint64_t base, int field_index, ui
 }
 
 // 该字段对应的样本键是否命中（0/1）；无同名键 / off_ == nullptr / 越界 → 0
+// 第 51 轮：19 字段下标 → 80 表下标走 FieldSampleIndex（与第 47 轮三个字段级入口同入口）；
+//   SampleIndexForField 只会返回 -1 或 0..79（SampleIndexForName 上限 = 80 项），`idx >= 80` 恒假已去掉。
 int KernelStructAccessor::SampleFieldResolved(int field_index) const {
     if (off_ == nullptr) return 0;
-    int idx = SampleIndexForField(field_index);
-    if (idx < 0 || idx >= 80) return 0;
+    int idx = FieldSampleIndex(field_index);
+    if (idx < 0) return 0;
     return off_->SampleFieldFound(idx) ? 1 : 0;
 }
 
