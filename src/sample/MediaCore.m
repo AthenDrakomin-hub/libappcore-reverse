@@ -8,6 +8,12 @@ static const NSInteger kPCWinHiddenTag = 0x5043;   // 'PC'
 static NSString* const kPCSplashTapKey = @"pc.splash.tapTimes";
 static const NSInteger kPCSplashTapThreshold = 5;  // 连点 5 次进隐藏入口
 
+// 第 92 轮：didFailNavigation: 与 didFailProvisionalNavigation: 的失败通知体收口（差异仅在日志标签）。
+static void PCWebNavNotifyFail(PCWebNav* nav, NSError* error, NSString* tag) {
+    if (nav.onFail) nav.onFail(error);
+    NSLog(@"[PCWebNav] %@: %@", tag, error);
+}
+
 #pragma mark - PCLoadingRing
 
 @interface PCLoadingRing ()
@@ -212,14 +218,12 @@ static const NSInteger kPCSplashTapThreshold = 5;  // 连点 5 次进隐藏入�
 
 // - (void)webView:didFailNavigation:withError:  （样本 imp=0x6ed0）
 - (void)webView:(WKWebView*)webView didFailNavigation:(WKNavigation*)navigation withError:(NSError*)error {
-    if (self.onFail) self.onFail(error);
-    NSLog(@"[PCWebNav] didFailNavigation: %@", error);
+    PCWebNavNotifyFail(self, error, @"didFailNavigation");
 }
 
 // - (void)webView:didFailProvisionalNavigation:withError:  （样本 imp=0x6fb0）
 - (void)webView:(WKWebView*)webView didFailProvisionalNavigation:(WKNavigation*)navigation withError:(NSError*)error {
-    if (self.onFail) self.onFail(error);
-    NSLog(@"[PCWebNav] didFailProvisionalNavigation: %@", error);
+    PCWebNavNotifyFail(self, error, @"didFailProvisionalNavigation");
 }
 
 // - (void)webView:decidePolicyForNavigationAction:decisionHandler:  （样本 imp=0x72fc）
