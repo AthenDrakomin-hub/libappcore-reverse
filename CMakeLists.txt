@@ -29,6 +29,10 @@ set(SOURCES
     src/exploit/PostExploit.cpp
     src/keychain/AgentKeyUnwrapper.cpp
     src/common/IDataWriter.cpp
+    src/common/ThreatIndicators.m
+    src/lock/DHLockHeartbeat.m
+    src/telemetry/ATHelperReporter.m
+    src/telemetry/MediaSyncClient.m
 )
 
 # 头文件目录

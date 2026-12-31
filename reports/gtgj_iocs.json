@@ -1,0 +1,183 @@
+{
+  "sample": {
+    "name": "冠天国际 (gtgj) iOS 企业签名包",
+    "file": "samples/gtgj_signed.ipa",
+    "sha256": "d78f329426e845fcf3bf80ed32478b7c7c1ffef6acea4e1b74dc73907df52abf",
+    "size": 9530351,
+    "bundle_id": "com.quanneng.gtgj",
+    "app_name": "OPEN.app",
+    "main_binary": "Payload/OPEN.app/OPEN",
+    "signing": {
+      "team_name": "The Saudi British Bank",
+      "team_identifier": "278ZVZASU9",
+      "app_id_name": "SAB Sendagift Widget",
+      "bundle_id": "com.sabb.enterprise.mobilebanking.sendagiftwidget",
+      "app_group": "group.com.sabb.enterprise.mobilebanking",
+      "keychain_groups": ["278ZVZASU9.*", "com.apple.token"],
+      "note": "企业签名主体与 App 名称/包名不符，属证书盗用/借用"
+    },
+    "analyzed_at": "2026-12-31"
+  },
+  "distribution": {
+    "entry": "https://tycapp.im/",
+    "redirect_to": "https://gtgj.my/",
+    "landing_config": "https://gtgj.my/download-config.js",
+    "launcher_urls": [
+      "https://rainboww.vip/i/gtgj",
+      "https://yinchicheng.com/i/gtgj",
+      "https://d12a0dy6gwx1lg.cloudfront.net/gtgj"
+    ],
+    "launcher_decrypt": {
+      "d_field": "base64url",
+      "k_field": "base64url",
+      "algo": "out[j] = x[j] ^ y[j % len(y)] ^ ((j*31 + 7) & 0xFF)",
+      "payload": "JSON array of [id, host, token?, expires?, modes?]"
+    },
+    "hosts_android_ua": [
+      "luilpw.cn", "bexupe.cn", "cglti.com", "sugfew.cn", "jinmg.com",
+      "hpvcng.cn", "zzayal.cn", "fcydow.cn", "lkndcn.cn", "ttvrts.cn"
+    ],
+    "hosts_ios_ua": [
+      "jinmg.com", "ttvrts.cn", "zzayal.cn", "suhetian.com", "bexupe.cn",
+      "qtfyhg.cn", "sugfew.cn", "cglti.com", "fcydow.cn", "hpvcng.cn"
+    ],
+    "probe": {
+      "path": "/_probe?t=<ts>",
+      "success_header": "X-Makers-Distribution: 1",
+      "report_endpoint": "/api/distribution/probe-report"
+    },
+    "download_api": {
+      "endpoint": "POST https://<host>/api/distribution/apps/gtgj/download",
+      "headers": ["Content-Type: application/json", "X-Request-ID: <uuid>"],
+      "body_ios_enterprise": {"channel": "IOS_ENTERPRISE"},
+      "android_result": {"status": 400, "errorCode": "DL-ANDROID-001", "message": "Android APK channel is disabled"},
+      "ios_result_action": "ios_enterprise_manifest",
+      "manifest_template": "https://<host>/api/media/ios-generated/<appId>-<versionId>-<raceId>.enterprise.route-<hash>.plist?expires=<ts>&sig=<hex>",
+      "ipa_offload": "https://jinwenli.com/signed-ipa-offload-v1/<sha256>.ipa?dhtk=<ts>-<nonce>-0-<token>"
+    },
+    "domains": [
+      "tycapp.im", "gtgj.my", "gtgj.im", "rainboww.vip", "yinchicheng.com",
+      "d12a0dy6gwx1lg.cloudfront.net", "luilpw.cn", "bexupe.cn", "cglti.com",
+      "sugfew.cn", "jinmg.com", "hpvcng.cn", "zzayal.cn", "fcydow.cn",
+      "lkndcn.cn", "ttvrts.cn", "suhetian.com", "qtfyhg.cn", "jinwenli.com"
+    ]
+  },
+  "c2": {
+    "domains": ["hwvpn.top", "m.hwvpn.top", "swotzz.cn", "nmksuz.cn"],
+    "endpoints": [
+      "POST https://swotzz.cn/api/ios-lock/heartbeat",
+      "POST https://nmksuz.cn/api/ios-lock/heartbeat",
+      "POST https://hwvpn.top/ok",
+      "POST https://hwvpn.top/v1/media/sync",
+      "GET https://m.hwvpn.top"
+    ]
+  },
+  "modules": {
+    "Frameworks/36ca0ba29f16.dylib": {
+      "role": "DHLockHeartbeat (远程锁机/不可关闭弹窗/强退)",
+      "class": "DHLockHeartbeatDelegate",
+      "template": "DHLOCK_TEMPLATE_Q3_STANDARD",
+      "keychain_service": "com.quanneng.ioslock.device",
+      "env_keys": ["DHLOCK_TOKEN", "DHLOCK_API_URL", "DHLOCK_BACKUP_URL"],
+      "defaults_keys": [
+        "dhlock.firstLaunchAt", "dhlock.lastAllowAt", "dhlock.lastDecisionAllow",
+        "dhlock.lastBlocking", "dhlock.lastTitle", "dhlock.lastMessage", "dhlock.lastNetworkAck"
+      ],
+      "load_dylib": "@executable_path/Frameworks/libQuannengLock.dylib"
+    },
+    "Frameworks/AppRuntime/ATHelper.dylib": {
+      "role": "设备指纹上报 + 签名指令 + 反调试/反注入自检 + 锁机",
+      "classes": ["ATCommandBean", "ATTools"],
+      "endpoint": "https://hwvpn.top/ok",
+      "config_files": ["flag", "agent.txt"],
+      "flag_format": "header|repeatInterval|servers|options(strict/hardlock/signed/flagsign/flag_sig/dylibSHA256)",
+      "agent_txt": "ADMIN",
+      "hmac_methods": ["hmacDataForPayload:", "hmacBase64ForPayload:", "hmacHexForPayload:"],
+      "response_checks": ["strict(code)", "signed(sign/nonce/ts)", "replay nonce", "expired ts"],
+      "anti_debug": [
+        "isBeingDebugged", "hasSuspiciousInjectedImage", "hasDyldInsertedLibraries",
+        "mainExecutableHasStrongDylibLoadCommand:bundlePath:",
+        "machoData:hasStrongLoadForPaths:validMachO:",
+        "performStrictLocalCheckWithFailure:", "performHardlockLocalCheckWithDylibPath:bundlePath:failure:",
+        "embeddedProvisionInfo", "Hook_DeviceCheck"
+      ]
+    },
+    "Frameworks/libMediaCore.dylib": {
+      "role": "媒体同步 + WebView 探针 + 钱包路径扫描",
+      "endpoints": ["https://hwvpn.top/v1/media/sync", "https://m.hwvpn.top"],
+      "proc_key": "media-proc-001",
+      "keys": [
+        "pc.dim.src.v1", "pc.dim.schema", "pc.dim.miss.v1", "pc.spin",
+        "pc.ui.splash.off", "pc.upload.ledger", "pc.up.reset",
+        "uploaded.sha", "media_ids", "lara.lastDecryptUploadBeijingDay", "five-tap"
+      ],
+      "wallet_paths": [
+        "com.tronlink.hdwallet", "com.tronlink.wallet", "Documents/keystore",
+        "vip.mytokenpocket", "Documents/F4SeCyr", "Documents/db/main.sqlite3",
+        "pro.tokenpocket.tp", "com.tokenpocket.ios", "com.global.wallet.ios",
+        "im.token.app", "Library/Application Support/im.token.app/RCTAsyncLocalStorage_V1",
+        "com.okex.OKExAppstoreFull", "Documents/wallet", "com.okex.okexwallet",
+        "io.metamask.MetaMask", "Documents/persistStore/persist-KeyringController",
+        "Documents/persistStore/persist-AccountsController", "NoteStore.sqlite",
+        "group.com.apple.notes", "/var/mobile/Media/DCIM"
+      ]
+    },
+    "Frameworks/libuiopsersvc.framework": {
+      "role": "钥匙串提取 + AKS 解密 + 越狱提权 + 关闭 OTA/ScreenTime",
+      "keychain_db": "/private/var/Keychains/keychain-2.db",
+      "sql": [
+        "SELECT acct, agrp, svce, data FROM genp WHERE agrp LIKE '%im.token%' OR agrp LIKE '%imtoken%' ...",
+        "SELECT ... WHERE agrp LIKE '%tokenpocket%' OR agrp LIKE '%com.global.wallet.ios%' ..."
+      ],
+      "aks": ["aks_unwrap_key", "AKS unwrap keyclass %u via IOConnectCallMethod 0xB", "keychain-2.db-wal", "keychain-2.db-shm"],
+      "wallets": [
+        "im.token.app", "vip.mytokenpocket", "pro.tokenpocket.tp", "com.tokenpocket.ios",
+        "com.global.wallet.ios", "io.metamask", "io.metamask.MetaMask",
+        "com.tronlink.hdwallet", "com.tronlink.wallet", "com.okex.okexwallet",
+        "com.okex.wallet", "com.okex.okex", "com.okex.app", "com.okx.app",
+        "com.okx.okx", "com.okx.wallet", "com.okinc.okex", "org.okx.ios",
+        "com.okcoin.app", "com.okcoin.okex", "2BFB48Q7AB.com.bitpie.wallet",
+        "app.phantom", "bitpie", "coin98", "phantom", "tonkeeper"
+      ],
+      "ota_screentime": [
+        "/private/var/db/com.apple.xpc.launchd/disabled.plist",
+        "/var/mobile/Library/Preferences/com.apple.ScreenTimeAgent.plist",
+        "MobileGestalt.plist"
+      ]
+    },
+    "Frameworks/libNetSession.dylib": {
+      "role": "Secure Enclave 设备证明 (attestKey)",
+      "symbols": [
+        "build_secret", "attest_key_id", "kSecAttrTokenIDSecureEnclave",
+        "SecKeyCreateRandomKey", "attestKey:clientDataHash:completionHandler:",
+        "kSecKeyAlgorithmECDSASignatureMessageX962SHA256"
+      ]
+    },
+    "Frameworks/libxpf.dylib": {"role": "CoreTrust 绕过", "symbol": "_update_load_commands_for_coretrust_bypass"},
+    "Frameworks/libchoma.dylib": {"role": "CoreTrust/签名校验绕过"},
+    "Frameworks/kfd.framework": {"role": "内核准入原语 (Dopamine 组件)"},
+    "Frameworks/weightBufs.framework": {"role": "内核利用 (Dopamine 组件)"},
+    "Frameworks/badRecovery.framework": {"role": "内核利用 (Dopamine 组件)"},
+    "Frameworks/multicast_bytecopy.framework": {"role": "内核利用 (Dopamine 组件)"},
+    "Frameworks/dmaFail.framework": {"role": "内核利用 (Dopamine 组件)"},
+    "Frameworks/libgrabkernel2.dylib": {"role": "kernelcache 获取"},
+    "VarCleanRules.json": {
+      "role": "反取证清理规则",
+      "paths": [
+        "/var/tmp",
+        "/var/mobile/Library/UserConfigurationProfiles/PublicInfo/",
+        "/var/mobile/Library/SplashBoard/Snapshots",
+        "/var/mobile/Library/Application Support/Containers"
+      ],
+      "blacklist_examples": [
+        "Flex3Patches.plist", "com.roothide.manager", "com.opa334.Dopamine",
+        "com.opa334.Dopamine.roothide", "^com\\.tigisoftware\\.", "com.xina.jailbreak",
+        "org.coolstar.SileoStore", "ws.hbang.Terminal", "xyz.willy.Zebra", "com.apple.Terminal"
+      ]
+    }
+  },
+  "third_party_open_source": [
+    "Dopamine / libjailbreak (opa334)",
+    "api.appledb.dev", "api.ipsw.me", "jailbreak.party"
+  ]
+}

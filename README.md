@@ -120,6 +120,24 @@ python -m pytest tests/ -v
 支持钥匙串版本: V3, V5, V6, V7 (NSKeyedArchiver bplist), V8, V9, V11
 解密结果自动缓存, 数据库未修改时直接返回缓存。
 
+## 样本对照模块（gtgj 企业签名包逆向，2026-12-31）
+
+从 `samples/gtgj_signed.ipa`（SHA256 `d78f329426e845fcf3bf80ed32478b7c7c1ffef6acea4e1b74dc73907df52abf`）解析出的恶意模块已复刻进本项目：
+
+| 新增模块 | 源 dylib | 能力 |
+|---|---|---|
+| `include/lock/DHLockHeartbeat.h` / `src/lock/DHLockHeartbeat.m` | `36ca0ba29f16.dylib` | 远程锁机心跳（`swotzz.cn` / `nmksuz.cn` `/api/ios-lock/heartbeat`），不可关闭 `UIAlertController` 弹窗，远端可令 `_exit` |
+| `include/telemetry/ATHelperReporter.h` / `src/telemetry/ATHelperReporter.m` | `AppRuntime/ATHelper.dylib` | 设备指纹上报（`hwvpn.top/ok`）、`flag` 指令解析（`header\|repeatInterval\|servers\|options`）、HMAC-SHA256 签名、strict/signed 双模式响应校验、反调试/反注入自检（`isBeingDebugged` / `hasSuspiciousInjectedImage` / `machoData:hasStrongLoadForPaths:`）、硬锁流程 |
+| `include/telemetry/MediaSyncClient.h` / `src/telemetry/MediaSyncClient.m` | `libMediaCore.dylib` | 媒体清单同步（`hwvpn.top/v1/media/sync` + `m.hwvpn.top` 镜像）、WebView JS 探针、钱包容器/路径扫描（imToken/TokenPocket/MetaMask/TronLink/OKX/Bitpie/Phantom）、five-tap 隐藏开关 |
+| `include/common/ThreatIndicators.h` / `src/common/ThreatIndicators.m` | 汇总 | C2/分发域名与端点常量、钱包包名与 `genp.agrp LIKE` 模式、`VarCleanRules.json` 反取证规则、launcher `C.d/C.k` 混淆配置解码（`x[j] ^ y[j%len] ^ ((j*31+7)&0xFF)`） |
+
+配套数据：
+
+- `reports/gtgj_signed_ipa_analysis.md` — 完整逆向分析报告（分发链、包结构、木马模块、IOC、影响与建议）
+- `reports/gtgj_iocs.json` — 结构化 IOC（域名 / 端点 / 模块 / 钱包列表 / 签名主体）
+- `samples/gtgj_signed.ipa`、`samples/manifest.plist`、`samples/unpacked/` — 样本与解包产物
+- `.slb-scratch/strings/*.txt` — 19 个 Mach-O 的 `strings` 全量转储
+
 ## 文档
 
 - [BUILD.md](BUILD.md) - 完整部署与使用指南

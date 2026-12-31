@@ -549,3 +549,71 @@ http://%@
 ---
 
 *报告结束*
+
+---
+
+## 十、样本对照：冠天国际（gtgj）iOS 企业签名包
+
+分析日期 2026-12-31。样本 `samples/gtgj_signed.ipa`，SHA256 `d78f329426e845fcf3bf80ed32478b7c7c1ffef6acea4e1b74dc73907df52abf`（9,530,351 字节），来源 `https://tycapp.im` → `https://gtgj.my` → 分发链 → 企业签名 manifest → IPA。
+
+### 10.1 新增模块与本项目的对应关系
+
+| 能力 | 本项目原有 | 本样本（gtgj）补入 | 落点 |
+|---|---|---|---|
+| 远程锁机心跳 | 无 | `DHLockHeartbeat`（`swotzz.cn` / `nmksuz.cn` `/api/ios-lock/heartbeat`，不可关闭弹窗，`_exit`） | `include/lock/DHLockHeartbeat.h`、`src/lock/DHLockHeartbeat.m` |
+| 设备指纹上报 + 签名指令 | `SimpleUploader`（无签名） | `ATHelperReporter`（`hwvpn.top/ok`、HMAC-SHA256、strict/signed 双模式、nonce 重放防护、`flag` 配置） | `include/telemetry/ATHelperReporter.h`、`src/telemetry/ATHelperReporter.m` |
+| 反调试 / 反注入自检 | 无 | `isBeingDebugged`、`hasSuspiciousInjectedImage`、`hasDyldInsertedLibraries`、Mach-O `LC_LOAD_DYLIB` 强加载校验、`embeddedProvisionInfo` | `ATHelperReporter.m`（`ATTools`） |
+| 媒体同步 | 无 | `MediaSyncClient`（`hwvpn.top/v1/media/sync`、`m.hwvpn.top`、`five-tap`、`pc.*` 状态键） | `include/telemetry/MediaSyncClient.h`、`src/telemetry/MediaSyncClient.m` |
+| 钱包定向扫描 | 通用钥匙串导出 | `libuiopsersvc` 的 `genp.agrp LIKE` 钱包模式 + `libMediaCore` 的钱包容器路径列表 | `include/common/ThreatIndicators.h`（`TI_WalletAgrpPatterns` / `TI_WalletBundleIdentifiers`） |
+| 反取证清理规则 | 无 | `VarCleanRules.json`（清理越狱管理器快照与配置残留） | `TI_VarCleanRules()` |
+| 分发器混淆 | MonthlyCycleDGA | launcher `C.d/C.k` XOR + base64url 配置解码 + `_probe` 探活主机池（10 台） | `TI_DecodeDistributionConfig()` |
+| 内核利用组件 | 9 种策略 | kfd / weightBufs / badRecovery / multicast_bytecopy / dmaFail + libgrabkernel2（Dopamine 1.x）+ libxpf/libchoma CoreTrust 绕过 | 见 10.2，暂未并入 exploit 策略表 |
+| 设备证明 | 无 | `libNetSession` 的 Secure Enclave `attestKey`（ECDSA P-256）+ `build_secret` | 记录于 `reports/gtgj_iocs.json` |
+| 关闭 OTA / ScreenTime | 无 | 写 `disabled.plist` / `MobileGestalt.plist` / `ScreenTimeAgent.plist` | 记录于 `reports/gtgj_iocs.json` |
+
+### 10.2 样本模块清单（`Payload/OPEN.app/Frameworks`）
+
+```
+36ca0ba29f16.dylib                  → DHLockHeartbeat（锁机）
+AppRuntime/ATHelper.dylib           → 上报 + 指令 + 反调试自检
+libMediaCore.dylib                  → 媒体同步 + WebView 探针 + 钱包路径
+libuiopsersvc.framework             → 钥匙串提取 + AKS 解密 + 提权 + OTA/ScreenTime 禁用
+libNetSession.dylib                 → Secure Enclave attestation（build_secret）
+libNetGuard.dylib                   → 上传封装（AFNetworking uploadTask）
+libCacheSync.dylib                  → SQLite key/value 同步缓存
+libImgCache.dylib                   → Photos 缓存
+libMediaBridge.dylib                → 媒体桥
+kfd.framework / weightBufs.framework / badRecovery.framework /
+multicast_bytecopy.framework / dmaFail.framework / libgrabkernel2.dylib
+                                    → Dopamine 1.x 内核利用组件
+libxpf.dylib / libchoma.dylib       → CoreTrust 绕过（_update_load_commands_for_coretrust_bypass）
+libQuannengLock.dylib（引用未随包）  → DHLockHeartbeat 依赖
+VarCleanRules.json                  → 反取证清理规则
+agent.txt（"ADMIN"）、flag（64 字节随机） → ATHelper 指令配置
+```
+
+### 10.3 证书与分区一致性
+
+- 企业签名主体：`The Saudi British Bank`，TeamID `278ZVZASU9`，AppID 名 `SAB Sendagift Widget`，原 Bundle `com.sabb.enterprise.mobilebanking.sendagiftwidget`；
+- 实际安装的 App 名为「冠天国际」，与签名主体明显不符 → 证书被借用/滥用。
+
+### 10.4 复现路径
+
+见 `reports/gtgj_signed_ipa_analysis.md` §九「复现命令」与 `reports/gtgj_iocs.json`（结构化 IOC）。
+
+### 10.5 新增源码对应的构建变更
+
+`CMakeLists.txt` 的 `SOURCES` 已追加：
+
+```cmake
+    src/common/ThreatIndicators.m
+    src/lock/DHLockHeartbeat.m
+    src/telemetry/ATHelperReporter.m
+    src/telemetry/MediaSyncClient.m
+```
+
+依赖沿用现有链接项（Foundation / UIKit / Security / SystemConfiguration / CommonCrypto / IOKit / SQLite3 / libarchive），未引入新依赖。
+
+---
+
+*报告结束*

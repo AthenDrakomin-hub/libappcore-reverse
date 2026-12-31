@@ -50,3 +50,8 @@ credentials/
 *.tmp
 *.log
 *.bak
+
+# 本地样本与临时分析产物（不入仓库，保留在本地磁盘）
+samples/
+.slb-scratch/
+会话全量.md
