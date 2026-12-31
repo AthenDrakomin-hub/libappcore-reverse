@@ -137,6 +137,22 @@ const FlavorChoice kCatalog[] = {
 
 static const char* kEmptyStr = "";
 
+// 读 sysctl 字符串到 buf（仅 Darwin 可用；非 Darwin 一律 false）
+//   CurrentVersionString / CurrentBuildString / CurrentDeviceString 三处共用
+static bool SysctlString(const char* name, char* buf, size_t cap) {
+#if defined(__APPLE__)
+    if (name && buf && cap > 1) {
+        size_t size = cap - 1;
+        if (sysctlbyname(name, buf, &size, nullptr, 0) == 0) return true;
+    }
+#else
+    (void)name;
+    (void)buf;
+    (void)cap;
+#endif
+    return false;
+}
+
 } // namespace
 
 const char* RangeForFlavor(const char* flavor) {
@@ -261,11 +277,10 @@ int AvailableFlavors(int type, const char* version, const char* device, const ch
 const char* CurrentVersionString() {
     static char buf[64] = {0};
     (void)buf;
-#if defined(__APPLE__)
-    size_t size = sizeof(buf) - 1;
-    if (sysctlbyname("kern.osproductversion", buf, &size, nullptr, 0) == 0 && buf[0]) {
+    if (SysctlString("kern.osproductversion", buf, sizeof(buf)) && buf[0]) {
         return buf;
     }
+#if defined(__APPLE__)
     int major = 0;
     size_t sz = sizeof(major);
     if (sysctlbyname("kern.osrelease", &major, &sz, nullptr, 0) == 0 && major > 0) {
@@ -280,24 +295,18 @@ const char* CurrentVersionString() {
 const char* CurrentBuildString() {
     static char buf[64] = {0};
     (void)buf;
-#if defined(__APPLE__)
-    size_t size = sizeof(buf) - 1;
-    if (sysctlbyname("kern.osversion", buf, &size, nullptr, 0) == 0) {
+    if (SysctlString("kern.osversion", buf, sizeof(buf))) {
         return buf;
     }
-#endif
     return kEmptyStr;
 }
 
 const char* CurrentDeviceString() {
     static char buf[64] = {0};
     (void)buf;
-#if defined(__APPLE__)
-    size_t size = sizeof(buf) - 1;
-    if (sysctlbyname("hw.machine", buf, &size, nullptr, 0) == 0) {
+    if (SysctlString("hw.machine", buf, sizeof(buf))) {
         return buf;
     }
-#endif
     return kEmptyStr;
 }
 

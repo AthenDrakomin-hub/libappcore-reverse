@@ -546,6 +546,29 @@
 > （"" / "f" / "fo" / "foo" / "foob" / "fooba" / "foobar" / "M" / "Ma" / "Man"）/ 控制字符 `\x01\x02` / 高字节
 > 0x00 0x01 0xFF 0xFF 0xFE 0x00 / `nullptr,0` / 256 字节全字节串（长度 344、首 4 字 AAEC、末 4 字 /w==）/
 > 48 个 'A' → QUFB×16 / 长度模 3 的三条填充分支 / 多次调用一致）。base64 输出逐字节不变，对外协议输出不变。
+>
+> 第 69 轮（实现收口，不改协议输出）：`src/kernel/VersionSupport.cpp` 三处 sysctl 字符串读取收口。
+> 新增 `static bool SysctlString(const char* name, char* buf, size_t cap)`（匿名 namespace 内、`kEmptyStr` 之后）：
+> 体内 `#if defined(__APPLE__)` 下 `if (name && buf && cap > 1) { size_t size = cap - 1;
+> if (sysctlbyname(name, buf, &size, nullptr, 0) == 0) return true; }`，`#else` 分支 `(void)name; (void)buf;
+> (void)cap;`，末尾 `return false;`。三处改写：`CurrentVersionString()` 的
+> `size_t size = sizeof(buf) - 1; if (sysctlbyname("kern.osproductversion", buf, &size, nullptr, 0) == 0 && buf[0]) { return buf; }`
+> → `if (SysctlString("kern.osproductversion", buf, sizeof(buf)) && buf[0]) { return buf; }`（`int major` /
+> `sysctlbyname("kern.osrelease", &major, &sz, nullptr, 0) == 0 && major > 0` / `snprintf(buf, sizeof(buf), "%d.0", major)`
+> 兜底原样保留）；`CurrentBuildString()` → `if (SysctlString("kern.osversion", buf, sizeof(buf))) { return buf; }`；
+> `CurrentDeviceString()` → `if (SysctlString("hw.machine", buf, sizeof(buf))) { return buf; }`。三函数体内
+> `size_t size = sizeof(buf) - 1;` 清零。全文件 `sysctlbyname(` 计 3（helper + osrelease 兜底 + `CurrentIsArm64e`
+> 的 `hw.cpusubtype`）、`SysctlString(` 计 4（1 定义 + 3 调用）、`size_t size = sizeof(buf) - 1;` 计 0、
+> `static char buf[64] = {0};` 计 3、`return kEmptyStr;` 计 3。`CurrentIsArm64e()`（int 型 sysctl，非字符串）
+> 未动。新增 `tests/test_version_support_sysctl.py`（41 断言：helper 形态（判空与 `cap > 1` / `cap - 1` /
+> 四实参调用 / 三参 `(void)` / `__APPLE__` 条件编译）+ 三 getter 正向与反向 + `CurrentIsArm64e` 未动 +
+> 计数 + 位置序 `kEmptyStr` < `SysctlString` < `} // namespace` < … < `CurrentVersionString` < `CurrentBuildString`
+> < `CurrentDeviceString` < `CurrentIsArm64e`；Linux 探针抽 helper 与三 getter 原文 + `#define __APPLE__ 1` +
+> `sysctlbyname` 最小 stub 真编译真跑：空串走 `kern.osrelease` 兜底 → `"23.0"` / 正常 `"17.3.1"` /
+> `osproductversion` 失败 + 兜底 → `"21.0"` / 两级全失败 → `kEmptyStr` / Build `"21E219"` 与失败 / Device
+> `"iPhone15,2"` 与失败 / `oldlenp` 初值 == `cap - 1`（64 → 63，6 → 5 且截断为 `"17.3."`）/
+> `cap<=1`、`name==nullptr`、`buf==nullptr` 一律不调 `sysctlbyname` 且返回 false / 连续两次独立）。sysctl 读取结果
+> 逐字节不变，对外协议输出不变。
 
 ### 1.4 数据传输
 
