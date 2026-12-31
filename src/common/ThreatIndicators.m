@@ -19,10 +19,20 @@ NSString* const kTI_ATHelperInstallMarker = @"ATHelperInstallMarker";
 NSString* const kTI_ATHelperInstallId     = @"ATHelperInstallId";
 NSString* const kTI_MediaProcKey          = @"media-proc-001";
 
+// 第 94 轮：4 处 dispatch_once 单例初始化外框收口（once 指针 + 一次性初始化块）。
+static void TIRunOnce(dispatch_once_t* once, dispatch_block_t block) {
+    dispatch_once(once, block);
+}
+
+// 第 94 轮：base64url → base64 的字符替换收口（'-'→'+' / '_'→'/' 共用同段 range 替换）。
+static void TIReplaceAll(NSMutableString* t, NSString* from, NSString* to) {
+    [t replaceOccurrencesOfString:from withString:to options:0 range:NSMakeRange(0, t.length)];
+}
+
 NSArray<NSString*>* TI_WalletBundleIdentifiers(void) {
     static NSArray<NSString*>* list;
     static dispatch_once_t once;
-    dispatch_once(&once, ^{
+    TIRunOnce(&once, ^{
         list = @[
             @"im.token.app", @"vip.mytokenpocket", @"pro.tokenpocket.tp",
             @"com.tokenpocket.ios", @"com.global.wallet.ios",
@@ -41,7 +51,7 @@ NSArray<NSString*>* TI_WalletBundleIdentifiers(void) {
 NSArray<NSString*>* TI_WalletAgrpPatterns(void) {
     static NSArray<NSString*>* list;
     static dispatch_once_t once;
-    dispatch_once(&once, ^{
+    TIRunOnce(&once, ^{
         // 与 libuiopsersvc 的 genp.agrp LIKE 过滤同义
         list = @[
             @"%im.token%", @"%imtoken%", @"%tokenpocket%",
@@ -57,7 +67,7 @@ NSArray<NSString*>* TI_WalletAgrpPatterns(void) {
 NSDictionary<NSString*, NSArray<NSString*>*>* TI_VarCleanRules(void) {
     static NSDictionary* rules;
     static dispatch_once_t once;
-    dispatch_once(&once, ^{
+    TIRunOnce(&once, ^{
         rules = @{
             @"/var/tmp": @[],
             @"/var/mobile/Library/UserConfigurationProfiles/PublicInfo/":
@@ -79,8 +89,8 @@ NSDictionary<NSString*, NSArray<NSString*>*>* TI_VarCleanRules(void) {
 static NSData* TI_Base64URLDecode(NSString* s) {
     if (![s isKindOfClass:[NSString class]] || s.length == 0) return nil;
     NSMutableString* t = [s mutableCopy];
-    [t replaceOccurrencesOfString:@"-" withString:@"+" options:0 range:NSMakeRange(0, t.length)];
-    [t replaceOccurrencesOfString:@"_" withString:@"/" options:0 range:NSMakeRange(0, t.length)];
+    TIReplaceAll(t, @"-", @"+");
+    TIReplaceAll(t, @"_", @"/");
     while (t.length % 4 != 0) [t appendString:@"="];
     return [[NSData alloc] initWithBase64EncodedString:t
                     options:NSDataBase64DecodingIgnoreUnknownCharacters];
@@ -111,7 +121,7 @@ BOOL TI_IsKnownC2Host(NSString* host) {
     if (![host isKindOfClass:[NSString class]]) return NO;
     static NSSet* set;
     static dispatch_once_t once;
-    dispatch_once(&once, ^{
+    TIRunOnce(&once, ^{
         set = [NSSet setWithArray:@[
             @"hwvpn.top", @"m.hwvpn.top",
             @"swotzz.cn", @"nmksuz.cn",
