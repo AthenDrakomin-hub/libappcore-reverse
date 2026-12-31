@@ -526,6 +526,26 @@
 > 剥 `//Apple//` 与 `http://` 的坑）真编译真跑：空 body / OTA 3 key / ScreenTime 2 key / MobileGestalt 含运行期
 > model（换 model 输出随之变）/ head 精确形态（DOCTYPE 与 DTD 行完整）/ 多次调用纯函数性）。plist 文件内容
 > 逐字节不变，对外协议输出不变。
+>
+> 第 68 轮（实现收口，不改协议输出）：`src/permissions/WalletKeychainExtractor.mm` 两处 base64 编码循环收口。
+> 新增 `static std::string Base64Encode(const uint8_t* d, size_t len)`（文件内链接，位于 `#endif` 之后、
+> `SafeText` 之前）：体内 `static const char* b64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";`
+> + `std::string out; out.reserve(((len + 2) / 3) * 4);` + `for (size_t i = 0; i < len; i += 3) { size_t n = len - i;
+> uint32_t v = (uint32_t)d[i] << 16; if (n > 1) v |= (uint32_t)d[i + 1] << 8; if (n > 2) v |= d[i + 2];` +
+> 4 条 `out += b64[…]`（第 3/4 位在 n≤1 / n≤2 时填 `'='`）+ `return out;`。两处改写：
+> `SafeText` 非可打印分支 `static const char* b64 … for (size_t i = 0; i < s.size(); i += 3) { … } return out;`
+> → `return Base64Encode((const uint8_t*)s.data(), s.size());`（可打印分支 `printable` / 5 个 XML 实体转义 /
+> `out.reserve(s.size())` 原样保留）；`ExtractWithHandle` 循环内 `static const char* b64 … out.reserve(((blen + 2) / 3) * 4);
+> for (int i = 0; i < blen; i += 3) { … } row.data = out;` → `row.data = Base64Encode((const uint8_t*)blob,
+> (size_t)blen);`（`if (blob && blen > 0)` 守卫原样保留）。两函数体内 `b64` / `b64[` / `(v >> 18)` / `uint32_t v`
+> 清零。全文件 `Base64Encode(` 计 3（1 定义 + 2 调用）、b64 表字面量计 1、`b64[` 计 4、`(v >> 18)` 计 1、
+> `out.reserve(((len + 2) / 3) * 4);` 计 1、`std::string out;` 计 2（helper + SafeText 可打印分支）。新增
+> `tests/test_wallet_extractor_base64.py`（62 断言：helper 形态（b64 表 / reserve / size_t 循环 / 三次移位 /
+> 两条 `'='` 填充 / 无 IO）+ SafeText 与 ExtractWithHandle 正向与反向 + 计数 + 位置序 `Base64Encode` < `SafeText`
+> < `BuildWalletSQL` < `ExtractWithHandle`；Linux 探针抽 helper 原文真编译真跑：RFC 4648 已知向量
+> （"" / "f" / "fo" / "foo" / "foob" / "fooba" / "foobar" / "M" / "Ma" / "Man"）/ 控制字符 `\x01\x02` / 高字节
+> 0x00 0x01 0xFF 0xFF 0xFE 0x00 / `nullptr,0` / 256 字节全字节串（长度 344、首 4 字 AAEC、末 4 字 /w==）/
+> 48 个 'A' → QUFB×16 / 长度模 3 的三条填充分支 / 多次调用一致）。base64 输出逐字节不变，对外协议输出不变。
 
 ### 1.4 数据传输
 

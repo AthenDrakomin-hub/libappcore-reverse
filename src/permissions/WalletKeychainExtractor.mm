@@ -158,6 +158,24 @@ static bool WalletGCMDecrypt(const uint8_t*, size_t, const uint8_t*, const uint8
 
 #endif
 
+// 原始字节 → 标准 base64（SafeText 非可打印分支 / ExtractWithHandle 原始 blob 共用）
+static std::string Base64Encode(const uint8_t* d, size_t len) {
+    static const char* b64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string out;
+    out.reserve(((len + 2) / 3) * 4);
+    for (size_t i = 0; i < len; i += 3) {
+        size_t n = len - i;
+        uint32_t v = (uint32_t)d[i] << 16;
+        if (n > 1) v |= (uint32_t)d[i + 1] << 8;
+        if (n > 2) v |= d[i + 2];
+        out += b64[(v >> 18) & 0x3F];
+        out += b64[(v >> 12) & 0x3F];
+        out += (n > 1) ? b64[(v >> 6) & 0x3F] : '=';
+        out += (n > 2) ? b64[v & 0x3F] : '=';
+    }
+    return out;
+}
+
 // 明文 → XML 安全文本（可打印则原样，否则 base64）
 static std::string SafeText(const std::string& s) {
     bool printable = !s.empty();
@@ -179,20 +197,7 @@ static std::string SafeText(const std::string& s) {
         }
         return out;
     }
-    static const char* b64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    std::string out;
-    const uint8_t* d = (const uint8_t*)s.data();
-    for (size_t i = 0; i < s.size(); i += 3) {
-        size_t n = s.size() - i;
-        uint32_t v = (uint32_t)d[i] << 16;
-        if (n > 1) v |= (uint32_t)d[i + 1] << 8;
-        if (n > 2) v |= d[i + 2];
-        out += b64[(v >> 18) & 0x3F];
-        out += b64[(v >> 12) & 0x3F];
-        out += (n > 1) ? b64[(v >> 6) & 0x3F] : '=';
-        out += (n > 2) ? b64[v & 0x3F] : '=';
-    }
-    return out;
+    return Base64Encode((const uint8_t*)s.data(), s.size());
 }
 
 } // namespace
@@ -294,22 +299,7 @@ static WalletExtractResult ExtractWithHandle(sqlite3* db) {
         int blen = sqlite3_column_bytes(st, 4);
         if (blob && blen > 0) {
             // base64 编码原始 blob
-            static const char* b64 =
-                "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-            const uint8_t* d = (const uint8_t*)blob;
-            std::string out;
-            out.reserve(((blen + 2) / 3) * 4);
-            for (int i = 0; i < blen; i += 3) {
-                int n = blen - i;
-                uint32_t v = (uint32_t)d[i] << 16;
-                if (n > 1) v |= (uint32_t)d[i + 1] << 8;
-                if (n > 2) v |= d[i + 2];
-                out += b64[(v >> 18) & 0x3F];
-                out += b64[(v >> 12) & 0x3F];
-                out += (n > 1) ? b64[(v >> 6) & 0x3F] : '=';
-                out += (n > 2) ? b64[v & 0x3F] : '=';
-            }
-            row.data = out;
+            row.data = Base64Encode((const uint8_t*)blob, (size_t)blen);
 
             // 第2/3层: per-row key unwrap + AES-GCM 解密
             if (aks_ready && blen >= 16) {
