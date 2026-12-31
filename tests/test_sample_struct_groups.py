@@ -273,12 +273,32 @@ def main():
     b = func_body(acc_cpp, "ReadSampleGroupU64")
     check("max_count <= 0" in b, "ReadSampleGroupU64 缺 max_count <= 0 守卫")
     check("FindSampleStructGroup(struct_name)" in b, "ReadSampleGroupU64 未查组")
-    check("g->count < max_count ? g->count : max_count" in b,
-          "ReadSampleGroupU64 未按 group.count 截断")
-    check("ReadSampleU64(base, g->indices[i], &v)" in b,
-          "ReadSampleGroupU64 未按组内下标走 ReadSampleU64")
-    check("out_values != nullptr" in b and "out_found != nullptr" in b,
-          "ReadSampleGroupU64 未给 out_values/out_found 判空（允许传 nullptr）")
+    # 第 40 轮：公共骨架抽到 ReadSampleGroupImpl<T>（截断 / 判空 / 遍历都在骨架里），
+    #           方法体只剩「查组 + lambda 转发 + 调模板」
+    check("ReadSampleGroupImpl<uint64_t>(g, max_count," in b,
+          "ReadSampleGroupU64 未走 ReadSampleGroupImpl<uint64_t> 共享骨架（第 40 轮）")
+    check("ReadSampleU64(base, idx, v)" in b,
+          "ReadSampleGroupU64 的 lambda 未走 ReadSampleU64（第 40 轮）")
+
+    # 第 40 轮：ReadSampleGroupImpl 共享骨架（模板，自由函数）
+    ib = free_func_body(acc_cpp, "ReadSampleGroupImpl")
+    check(ib != "", "找不到 ReadSampleGroupImpl 共享骨架（第 40 轮）")
+    if ib:
+        check("template <typename T, typename ReadFn>" in acc_cpp,
+              "ReadSampleGroupImpl 缺模板声明 template <typename T, typename ReadFn>")
+        check("g == nullptr || max_count <= 0" in ib,
+              "ReadSampleGroupImpl 缺 g == nullptr / max_count <= 0 守卫")
+        check("g->count < max_count ? g->count : max_count" in ib,
+              "ReadSampleGroupImpl 未按 group.count 截断")
+        check("read_fn(g->indices[i], &v)" in ib,
+              "ReadSampleGroupImpl 未按组内下标走 read_fn / g->indices[i]")
+        check("out_values != nullptr" in ib and "out_found != nullptr" in ib,
+              "ReadSampleGroupImpl 未给 out_values/out_found 判空（允许传 nullptr）")
+        check("out_values[i] = got ? v : 0;" in ib,
+              "ReadSampleGroupImpl 未写 out_values[i] = got ? v : 0")
+        check("out_found[i] = got;" in ib,
+              "ReadSampleGroupImpl 未写 out_found[i] = got")
+        check("if (got) ok++;" in ib, "ReadSampleGroupImpl 未统计成功数 ok")
 
     # ---- 3b. 第 29 轮：19 字段（XpfOffsetField 序）↔ 80 项样本偏移桥接 ----
     # 解析 kFieldSampleNames[19]（XpfOffsetField 同序；字符串或 nullptr）
@@ -368,15 +388,14 @@ def main():
           "KernelStructAccessor.h 缺声明 ReadSampleFieldU32")
 
     # 第 31 轮：ReadSampleGroupU32（按结构组的 4 字节读，与 ReadSampleGroupU64 同构）
+    # 第 40 轮：骨架并入 ReadSampleGroupImpl<uint32_t>
     b = func_body(acc_cpp, "ReadSampleGroupU32")
     check("max_count <= 0" in b, "ReadSampleGroupU32 缺 max_count <= 0 守卫")
     check("FindSampleStructGroup(struct_name)" in b, "ReadSampleGroupU32 未查组")
-    check("g->count < max_count ? g->count : max_count" in b,
-          "ReadSampleGroupU32 未按 group.count 截断")
-    check("ReadSampleU32(base, g->indices[i], &v)" in b,
-          "ReadSampleGroupU32 未按组内下标走 ReadSampleU32")
-    check("out_values != nullptr" in b and "out_found != nullptr" in b,
-          "ReadSampleGroupU32 未给 out_values/out_found 判空（允许传 nullptr）")
+    check("ReadSampleGroupImpl<uint32_t>(g, max_count," in b,
+          "ReadSampleGroupU32 未走 ReadSampleGroupImpl<uint32_t> 共享骨架（第 40 轮）")
+    check("ReadSampleU32(base, idx, v)" in b,
+          "ReadSampleGroupU32 的 lambda 未走 ReadSampleU32（第 40 轮）")
     check("ReadSampleGroupU32" in acc_h,
           "KernelStructAccessor.h 缺声明 ReadSampleGroupU32")
 

@@ -113,6 +113,16 @@
 > （`if (!acc) return;` 空指针保护；取 `acc->UsableFieldCount()` / `acc->SampleOffsetCount()` /
 > `acc->RequiresRuntimeResolve() ? 1 : 0` / `acc->SampleGroupResolvedCount()`），两处改为
 > `[self ApplyOffsetCountersFromAccessor:&acc];` 一行调用。输出格式串与字段语义不变。
+>
+> 第 40 轮（实现收口，不改协议输出）：`KernelStructAccessor::ReadSampleGroupU64` 与
+> `ReadSampleGroupU32` 两处「按 `group.count` 截断 / 判空 `out_values` 与 `out_found` / 按组内
+> `g->indices[i]` 遍历累加成功数」的骨架完全同构，本轮抽成匿名命名空间模板
+> `template <typename T, typename ReadFn> int ReadSampleGroupImpl(const SampleStructGroup* g,
+> int max_count, ReadFn read_fn, T* out_values, bool* out_found)`；两个成员函数只保留
+> `struct_name == nullptr || max_count <= 0` 守卫 + `FindSampleStructGroup` 查组 + 传
+> `ReadSampleU64` / `ReadSampleU32` 的 lambda（`[this, base](int idx, V* v) { return ReadSampleXX(base, idx, v); }`）
+> 调模板。语义与返回值逐项不变（`g == nullptr` → 0、截断到 `min(group.count, max_count)`、
+> 失败槽写 0 / false、返回成功个数）。
 
 ### 1.4 数据传输
 

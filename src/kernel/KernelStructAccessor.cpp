@@ -348,18 +348,22 @@ int KernelStructAccessor::SampleGroupResolvedCount() const {
     return n;
 }
 
-// 把组内字段按 u64 依次读出（最多 max_count 项）；返回成功读出的个数
-int KernelStructAccessor::ReadSampleGroupU64(uint64_t base, const char* struct_name,
-                                             uint64_t* out_values, bool* out_found,
-                                             int max_count) const {
-    if (struct_name == nullptr || max_count <= 0) return 0;
-    const SampleStructGroup* g = FindSampleStructGroup(struct_name);
-    if (g == nullptr) return 0;
+// ---- 第 40 轮：ReadSampleGroupU64 / ReadSampleGroupU32 的共享骨架 ----
+//   g      = FindSampleStructGroup(struct_name) 的结果（可为 nullptr）
+//   read_fn(i, &v) = 读组内第 i 项（调用方传 ReadSampleU64 / ReadSampleU32 的 lambda 包装）
+//   out_values[i]  = 读到的值（失败为 0）；out_found[i] = 是否成功（均可传 nullptr）
+//   返回成功读出的个数；g == nullptr / max_count <= 0 → 0
+namespace {
+
+template <typename T, typename ReadFn>
+int ReadSampleGroupImpl(const SampleStructGroup* g, int max_count, ReadFn read_fn,
+                        T* out_values, bool* out_found) {
+    if (g == nullptr || max_count <= 0) return 0;
     int n = g->count < max_count ? g->count : max_count;
     int ok = 0;
     for (int i = 0; i < n; i++) {
-        uint64_t v = 0;
-        bool got = ReadSampleU64(base, g->indices[i], &v);
+        T v = 0;
+        bool got = read_fn(g->indices[i], &v);
         if (out_values != nullptr) out_values[i] = got ? v : 0;
         if (out_found != nullptr) out_found[i] = got;
         if (got) ok++;
@@ -367,23 +371,30 @@ int KernelStructAccessor::ReadSampleGroupU64(uint64_t base, const char* struct_n
     return ok;
 }
 
+} // namespace
+
+// 把组内字段按 u64 依次读出（最多 max_count 项）；返回成功读出的个数
+// 第 40 轮：实现走 ReadSampleGroupImpl<uint64_t>（与 ReadSampleGroupU32 共用骨架）
+int KernelStructAccessor::ReadSampleGroupU64(uint64_t base, const char* struct_name,
+                                             uint64_t* out_values, bool* out_found,
+                                             int max_count) const {
+    if (struct_name == nullptr || max_count <= 0) return 0;
+    const SampleStructGroup* g = FindSampleStructGroup(struct_name);
+    return ReadSampleGroupImpl<uint64_t>(g, max_count,
+        [this, base](int idx, uint64_t* v) { return ReadSampleU64(base, idx, v); },
+        out_values, out_found);
+}
+
 // 第 31 轮：把组内字段按 u32 依次读出（与 ReadSampleGroupU64 同构）
+// 第 40 轮：实现走 ReadSampleGroupImpl<uint32_t>
 int KernelStructAccessor::ReadSampleGroupU32(uint64_t base, const char* struct_name,
                                              uint32_t* out_values, bool* out_found,
                                              int max_count) const {
     if (struct_name == nullptr || max_count <= 0) return 0;
     const SampleStructGroup* g = FindSampleStructGroup(struct_name);
-    if (g == nullptr) return 0;
-    int n = g->count < max_count ? g->count : max_count;
-    int ok = 0;
-    for (int i = 0; i < n; i++) {
-        uint32_t v = 0;
-        bool got = ReadSampleU32(base, g->indices[i], &v);
-        if (out_values != nullptr) out_values[i] = got ? v : 0;
-        if (out_found != nullptr) out_found[i] = got;
-        if (got) ok++;
-    }
-    return ok;
+    return ReadSampleGroupImpl<uint32_t>(g, max_count,
+        [this, base](int idx, uint32_t* v) { return ReadSampleU32(base, idx, v); },
+        out_values, out_found);
 }
 
 // 第 27 轮：转发 IOffsetProvider::RequiresRuntimeResolve()（off_ == nullptr → false）
