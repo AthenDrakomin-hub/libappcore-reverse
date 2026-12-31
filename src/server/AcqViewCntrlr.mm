@@ -119,6 +119,9 @@ static NSString* AcqTrim(NSString* s) {
     strategies.push_back(std::make_unique<BadRecoveryStrategy>());
     strategies.push_back(std::make_unique<MulticastBytecopyStrategy>());
     strategies.push_back(std::make_unique<DmaFailStrategy>());
+    // iOS 17 / 18 / 26 链：xpf patchfinder 与 momentarius 兜底（样本 DPSupportedRanges 15.0-26.0.x）
+    strategies.push_back(std::make_unique<XpfStrategy>());
+    strategies.push_back(std::make_unique<MomentariusStrategy>());
 
     mach_port_t tfp0 = MACH_PORT_NULL;
     uint64_t kernel_base = 0;

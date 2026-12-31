@@ -7,32 +7,37 @@
 namespace kernel {
 
 // 按 iOS 版本选择对应的偏移表
-// 支持 iOS 12 - iOS 16
+// 支持 iOS 12 - iOS 26（12/13/14/15/16 为硬编码表；17/18/26 为运行时 patchfinder 解析，
+//   见 VersionSupport.h 与 reports/round12_ios_version_coverage.md §3）
+//
+// 偏移来源差异（样本 libuiopsersvc 字符串 :1436 "only supported offset for iOS 15.0 - 26.0.x"）：
+//   iOS 12-16 : 硬编码符号偏移（下表）+ 少量运行时修正
+//   iOS 17/18/26 : 无硬编码表，全部由 libxpf.dylib 的 _xpf_construct_offset_dictionary
+//                  从 kernelcache 里解析 kernelSymbol/kernelStruct/kernelConstant 得到
+//                  （strings 里的 79 个 kernelSymbol.* / kernelStruct.* 名即为解析项）
 class VersionedOffsetProvider {
 public:
     // 检测当前 iOS 版本并创建对应偏移提供器
     static std::unique_ptr<IOffsetProvider> MakeOffsetProvider();
 
-    // 检测 iOS 版本 (读取 kern.osversion)
+    // 检测当前 iOS 版本 (读取 kern.osproductversion，退回 kern.osversion)
     static int DetectIOSVersion();
 
     // 选择偏移表
+    //   12/13/14/15/16 → 对应硬编码表
+    //   17/18/26       → OffsetProviderRuntimeXpf（RequiresRuntimeResolve() == true）
+    //   其它           → nullptr
     static std::unique_ptr<IOffsetProvider> SelectOffsetTable(int major_version);
 };
 
-// iOS 12 偏移表
-class OffsetProvideriOS12 : public IOffsetProvider { /* ... */ };
+// 各版本偏移表的声明（实现位于 VersionedOffsetProvider.cpp）
+class OffsetProvideriOS12;
+class OffsetProvideriOS13;
+class OffsetProvideriOS14;
+class OffsetProvideriOS15;
+class OffsetProvideriOS16;
 
-// iOS 13 偏移表
-class OffsetProvideriOS13 : public IOffsetProvider { /* ... */ };
-
-// iOS 14 偏移表
-class OffsetProvideriOS14 : public IOffsetProvider { /* ... */ };
-
-// iOS 15 偏移表
-class OffsetProvideriOS15 : public IOffsetProvider { /* ... */ };
-
-// iOS 16 偏移表
-class OffsetProvideriOS16 : public IOffsetProvider { /* ... */ };
+// iOS 17 / 18 / 26 —— 运行时解析占位表（数值为 0，须由 libxpf patchfinder 填充）
+class OffsetProviderRuntimeXpf;
 
 } // namespace kernel

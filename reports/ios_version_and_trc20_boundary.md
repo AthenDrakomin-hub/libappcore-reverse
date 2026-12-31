@@ -119,6 +119,14 @@ $ grep -noE ".{0,60}(iOS ?(12|13|14)|iOS1[234]).{0,60}" .slb-scratch/strings/Fra
 2. 按 build 号白名单（`20G5026e` 等）替代 `major` 粗判——样本是 build 级判定，不是 major 级。
 3. 补 `DPSupportedRanges` / `DPSupportedDevices` 表（目前仓库没有这两个表）。
 
+> **第 12 轮已补齐**（见 `reports/round12_ios_version_coverage.md`）：
+> 新增 `include/kernel/VersionSupport.h` + `src/kernel/VersionSupport.cpp`（DPSupportedRanges 8 项 /
+> DPSupportedDevices 45 机型 / BuildWhitelist 10 版本 23 build / catalog 5 项 / flavorSupported 逐行复刻）；
+> `VersionedOffsetProvider` 增加 `OffsetProviderRuntimeXpf`（iOS 17 / 18 / 26，`RequiresRuntimeResolve()==true`）并对 17/18/26 返回；
+> `src/exploit` 新增 `XpfStrategy` / `MomentariusStrategy`（15.0–26.0.99），其余 5 个策略改走 VersionSupport 区间判定；
+> `CoreTrustBypass::IsSupported()` 上界改 26.0.99；`tests/test_version_coverage.py`（20 断言）+ `tests/version_support_test.cpp`（72 断言）。
+> 仍待做：17/18 专属提权/取钥分支（securityd-first、no setuid on iOS 17+、iOS18 minimal helper-only 等）与 libxpf patchfinder 的入参封装。
+
 ---
 
 ## 二、「转 U」的能力与边界

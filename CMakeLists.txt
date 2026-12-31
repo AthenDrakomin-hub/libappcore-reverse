@@ -16,6 +16,7 @@ set(SOURCES
     src/upload/SimpleUploader.m
     src/kernel/RealDeviceKernelMemory.cpp
     src/kernel/VersionedOffsetProvider.cpp
+    src/kernel/VersionSupport.cpp          # 第 12 轮：iOS 15.0-26.0.99 版本/机型/build 支持矩阵
     src/kernel/CustomRWRealDeviceKernelMemory.cpp
     src/permissions/KernelUcredStealer.cpp
     src/permissions/MacDirtyCowPatcher.cpp

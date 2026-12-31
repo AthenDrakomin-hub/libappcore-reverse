@@ -48,6 +48,10 @@ public:
     // iOS 版本信息
     virtual int MajorVersion() const = 0;
     virtual const char* VersionString() const = 0;
+
+    // 本偏移表是否为「运行时解析」占位表（iOS 17 / 18 / 26）
+    // true 表示表内数值全为 0，真实偏移由 libxpf.dylib 的 patchfinder 从 kernelcache 解出
+    virtual bool RequiresRuntimeResolve() const { return false; }
 };
 
 } // namespace kernel
