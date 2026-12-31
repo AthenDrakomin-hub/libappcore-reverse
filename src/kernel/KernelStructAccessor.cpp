@@ -72,6 +72,26 @@ inline bool WriteFieldAt(IKernelMemory* km, const IOffsetProvider* off, uint64_t
     if (off == nullptr || getter == nullptr) return false;
     return WriteAtOffset<T>(km, base, (off->*getter)(), val);
 }
+
+// ---- 第 45 轮：绝对地址读共享骨架（ReadU64Abs / ReadU32Abs 共用）----------
+//   addr == 0 / out == nullptr → false（不发读请求）；先读到临时量再回写，
+//   读失败时不污染 *out（与原逐函数实现一致）。
+template <typename T>
+inline bool ReadAbsAt(IKernelMemory* km, uint64_t addr, T* out) {
+    if (out == nullptr || addr == 0) return false;
+    T v = 0;
+    if (!ReadBytes(km, addr, &v, sizeof(v))) return false;
+    *out = v;
+    return true;
+}
+
+// ---- 第 45 轮：样本偏移键名 → 80 表下标 的统一入口 -------------------------
+//   offset_key == nullptr → -1（SampleOffset / ReadSampleU64 / ReadSampleU32 均以 idx<0 早退）；
+//   未知名 → SampleIndexForName 自身返回 -1。
+inline int NamedSampleIndex(const char* offset_key) {
+    if (offset_key == nullptr) return -1;
+    return SampleIndexForName(offset_key);
+}
 } // namespace
 
 KernelStructAccessor::KernelStructAccessor(IKernelMemory* km, IOffsetProvider* off)
@@ -97,19 +117,11 @@ bool KernelStructAccessor::WriteU64(uint64_t base, uint32_t off, uint64_t val) c
 }
 
 bool KernelStructAccessor::ReadU64Abs(uint64_t addr, uint64_t* out) const {
-    if (out == nullptr || addr == 0) return false;
-    uint64_t v = 0;
-    if (!ReadBytes(km_, addr, &v, sizeof(v))) return false;
-    *out = v;
-    return true;
+    return ReadAbsAt<uint64_t>(km_, addr, out);
 }
 
 bool KernelStructAccessor::ReadU32Abs(uint64_t addr, uint32_t* out) const {
-    if (out == nullptr || addr == 0) return false;
-    uint32_t v = 0;
-    if (!ReadBytes(km_, addr, &v, sizeof(v))) return false;
-    *out = v;
-    return true;
+    return ReadAbsAt<uint32_t>(km_, addr, out);
 }
 
 // ---- proc_t --------------------------------------------------------------
@@ -308,18 +320,15 @@ bool KernelStructAccessor::ReadSampleU32(uint64_t base, int idx, uint32_t* out) 
 
 // ---- 按结构分组的样本偏移访问（第 25 轮）----------------------------------
 uint64_t KernelStructAccessor::SampleOffsetForName(const char* offset_key) const {
-    if (offset_key == nullptr) return 0;
-    return SampleOffset(SampleIndexForName(offset_key));
+    return SampleOffset(NamedSampleIndex(offset_key));
 }
 
 bool KernelStructAccessor::ReadSampleNamedU64(uint64_t base, const char* offset_key, uint64_t* out) const {
-    if (offset_key == nullptr) return false;
-    return ReadSampleU64(base, SampleIndexForName(offset_key), out);
+    return ReadSampleU64(base, NamedSampleIndex(offset_key), out);
 }
 
 bool KernelStructAccessor::ReadSampleNamedU32(uint64_t base, const char* offset_key, uint32_t* out) const {
-    if (offset_key == nullptr) return false;
-    return ReadSampleU32(base, SampleIndexForName(offset_key), out);
+    return ReadSampleU32(base, NamedSampleIndex(offset_key), out);
 }
 
 // 该结构组在 80 表里已命中的项数（未知组名 / off_ == nullptr → 0）

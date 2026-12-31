@@ -258,13 +258,24 @@ def main():
           "KernelStructAccessor.cpp 未 include SampleStructGroups.h")
 
     b = func_body(acc_cpp, "SampleOffsetForName")
-    check("offset_key == nullptr" in b and "SampleOffset(SampleIndexForName(offset_key))" in b,
-          "SampleOffsetForName 未走 SampleIndexForName + SampleOffset 或缺少空指针守卫")
+    check("SampleOffset(NamedSampleIndex(offset_key))" in b,
+          "SampleOffsetForName 未走 NamedSampleIndex + SampleOffset（第 45 轮）")
     for nm in ("ReadSampleNamedU64", "ReadSampleNamedU32"):
         b = func_body(acc_cpp, nm)
-        check("offset_key == nullptr" in b, f"{nm} 缺空指针守卫")
-        check(f"ReadSample{'U64' if nm.endswith('U64') else 'U32'}(base, SampleIndexForName(offset_key), out)" in b,
-              f"{nm} 未走 SampleIndexForName 转发")
+        check(f"ReadSample{'U64' if nm.endswith('U64') else 'U32'}(base, NamedSampleIndex(offset_key), out)" in b,
+              f"{nm} 未走 NamedSampleIndex 转发（第 45 轮）")
+    # 第 45 轮：键名 → 下标 的统一入口（nullptr 守卫在骨架内）
+    nb = free_func_body(acc_cpp, "NamedSampleIndex")
+    check(nb != "", "找不到 NamedSampleIndex 共享骨架（第 45 轮）")
+    if nb:
+        check("offset_key == nullptr" in nb and "return -1;" in nb,
+              "NamedSampleIndex 缺 offset_key 空指针守卫 / 未返回 -1（第 45 轮）")
+        check("SampleIndexForName(offset_key)" in nb,
+              "NamedSampleIndex 未走 SampleIndexForName（第 45 轮）")
+    for nm in ("SampleOffsetForName", "ReadSampleNamedU64", "ReadSampleNamedU32"):
+        b = func_body(acc_cpp, nm)
+        check("offset_key == nullptr" not in b,
+              f"{nm} 仍手写 offset_key 空指针守卫（应交给 NamedSampleIndex，第 45 轮）")
     b = func_body(acc_cpp, "SampleGroupResolved")
     check("off_ == nullptr" in b and "FindSampleStructGroup(struct_name)" in b,
           "SampleGroupResolved 缺 off_ 守卫或未查组")

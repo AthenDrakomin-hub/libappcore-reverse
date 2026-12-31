@@ -191,9 +191,21 @@ def main():
               "WriteAtOffset 缺 off/base 零值守卫（第 41 轮）")
         check("WriteBytes(km, base + off, &val, sizeof(val))" in wb,
               "WriteAtOffset 未走 WriteBytes 统一写入口（第 41 轮）")
-    for fn in ("ReadU64Abs", "ReadU32Abs"):
+    # 第 45 轮：ReadU64Abs / ReadU32Abs 收口到 ReadAbsAt<T>（addr == 0 守卫在模板内）
+    for fn, t in (("ReadU64Abs", "uint64_t"), ("ReadU32Abs", "uint32_t")):
         b = func_body(cpp, fn)
-        check("addr == 0" in b, f"{fn} 缺 addr == 0 守卫")
+        check(f"ReadAbsAt<{t}>(km_, addr, out)" in b,
+              f"{fn} 未走 ReadAbsAt<{t}> 转发（第 45 轮）")
+    ab = free_func_body(cpp, "ReadAbsAt")
+    check(ab != "", "找不到 ReadAbsAt 模板（第 45 轮）")
+    if ab:
+        check("out == nullptr || addr == 0" in ab,
+              "ReadAbsAt 缺 out/addr 零值守卫（第 45 轮）")
+        check("ReadBytes(km, addr, &v, sizeof(v))" in ab,
+              "ReadAbsAt 未走 ReadBytes 统一读入口（第 45 轮）")
+        check("*out = v;" in ab, "ReadAbsAt 未回写 *out（第 45 轮）")
+        check("template <typename T>\ninline bool ReadAbsAt(" in cpp,
+              "ReadAbsAt 缺 template <typename T> 声明（第 45 轮）")
     # 统一字节读写：km == nullptr / addr == 0 / 长度校验
     m = re.search(r"inline bool ReadBytes\(.*?\n\}", cpp, re.S)
     check(m is not None, "缺 ReadBytes 辅助函数")

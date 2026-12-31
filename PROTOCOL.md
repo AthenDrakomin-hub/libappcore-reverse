@@ -165,6 +165,18 @@
 > 的早退仍在模板内）。24 个成员函数改为单行转发（`&IOffsetProvider::X` 成员函数指针），
 > 数组型的 `UcredGroups` / `SetUcredGroups` 仍走 `ReadBytes` / `WriteBytes` 连续读写，未并入。
 > 语义与返回值逐项不变。
+>
+> 第 45 轮（实现收口，不改协议输出）：① `KernelStructAccessor::ReadU64Abs` / `ReadU32Abs` 原先各自写
+> `if (out == nullptr || addr == 0) return false; T v = 0; if (!ReadBytes(km_, addr, &v, sizeof(v)))
+> return false; *out = v; return true;`，本轮抽成匿名命名空间模板
+> `template <typename T> bool ReadAbsAt(IKernelMemory* km, uint64_t addr, T* out)`
+> （`out == nullptr || addr == 0` → false，先读临时量再回写 `*out`，读失败不污染 `*out`）；
+> ② `SampleOffsetForName` / `ReadSampleNamedU64` / `ReadSampleNamedU32` 原先各自写
+> `if (offset_key == nullptr) return 0/false;` + `SampleIndexForName(offset_key)`，本轮抽成
+> `int NamedSampleIndex(const char* offset_key)`（`offset_key == nullptr` → -1；否则
+> `SampleIndexForName(offset_key)`），三个方法改为直接 `NamedSampleIndex(offset_key)` 转发
+> （`SampleOffset` 有 `idx < 0` 守卫、`ReadAtOffset` 有偏移 0 早退，nullptr 语义不变）。
+> 语义与返回值逐项不变。
 
 ### 1.4 数据传输
 
