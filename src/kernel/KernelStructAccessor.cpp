@@ -1,0 +1,289 @@
+// KernelStructAccessor.cpp - 基于 IOffsetProvider 19 字段偏移的内核结构访问器
+// 第 20 轮：把 IOffsetProvider 的 19 个偏移访问器（+ 80 项 SampleField）做成统一消费入口。
+//
+// 语义（与 KernelStructAccessor.h 一致）：
+//   - 偏移 == 0 → 「该版本未解析」（OffsetProviderRuntimeXpf 全为 0）→ 直接返回 false
+//   - base == 0 或 addr == 0 → 无效地址 → 直接返回 false
+//   - 读成功判据：IKernelMemory::Read 返回字节数 == 期望长度（Write 同理）
+#include "kernel/KernelStructAccessor.h"
+
+namespace kernel {
+
+namespace {
+// 单次读写的统一入口：边界判定 + 期望长度校验
+inline bool ReadBytes(IKernelMemory* km, uint64_t addr, void* buf, size_t len) {
+    if (km == nullptr || addr == 0) return false;
+    return km->Read(addr, buf, len) == (ssize_t)len;
+}
+inline bool WriteBytes(IKernelMemory* km, uint64_t addr, const void* buf, size_t len) {
+    if (km == nullptr || addr == 0) return false;
+    return km->Write(addr, buf, len) == (ssize_t)len;
+}
+} // namespace
+
+KernelStructAccessor::KernelStructAccessor(IKernelMemory* km, IOffsetProvider* off)
+    : km_(km), off_(off) {}
+
+// ---- 原始读写 ------------------------------------------------------------
+// off == 0 视为未解析：不下发 base+0 的请求（避免读到结构体头部垃圾值）
+bool KernelStructAccessor::ReadU32(uint64_t base, uint32_t off, uint32_t* out) const {
+    if (out == nullptr || off == 0 || base == 0) return false;
+    uint32_t v = 0;
+    if (!ReadBytes(km_, base + off, &v, sizeof(v))) return false;
+    *out = v;
+    return true;
+}
+
+bool KernelStructAccessor::ReadU64(uint64_t base, uint32_t off, uint64_t* out) const {
+    if (out == nullptr || off == 0 || base == 0) return false;
+    uint64_t v = 0;
+    if (!ReadBytes(km_, base + off, &v, sizeof(v))) return false;
+    *out = v;
+    return true;
+}
+
+bool KernelStructAccessor::WriteU32(uint64_t base, uint32_t off, uint32_t val) const {
+    if (off == 0 || base == 0) return false;
+    return WriteBytes(km_, base + off, &val, sizeof(val));
+}
+
+bool KernelStructAccessor::WriteU64(uint64_t base, uint32_t off, uint64_t val) const {
+    if (off == 0 || base == 0) return false;
+    return WriteBytes(km_, base + off, &val, sizeof(val));
+}
+
+bool KernelStructAccessor::ReadU64Abs(uint64_t addr, uint64_t* out) const {
+    if (out == nullptr || addr == 0) return false;
+    uint64_t v = 0;
+    if (!ReadBytes(km_, addr, &v, sizeof(v))) return false;
+    *out = v;
+    return true;
+}
+
+bool KernelStructAccessor::ReadU32Abs(uint64_t addr, uint32_t* out) const {
+    if (out == nullptr || addr == 0) return false;
+    uint32_t v = 0;
+    if (!ReadBytes(km_, addr, &v, sizeof(v))) return false;
+    *out = v;
+    return true;
+}
+
+// ---- proc_t --------------------------------------------------------------
+bool KernelStructAccessor::ProcPid(uint64_t proc, uint32_t* out) const {
+    if (off_ == nullptr) return false;
+    return ReadU32(proc, off_->ProcPid(), out);
+}
+
+bool KernelStructAccessor::ProcProcRO(uint64_t proc, uint64_t* out) const {
+    if (off_ == nullptr) return false;
+    return ReadU64(proc, off_->ProcProcRO(), out);
+}
+
+bool KernelStructAccessor::ProcListNext(uint64_t proc, uint64_t* out) const {
+    if (off_ == nullptr) return false;
+    return ReadU64(proc, off_->ProcListNext(), out);
+}
+
+// ---- proc_ro -------------------------------------------------------------
+bool KernelStructAccessor::ProcROUcred(uint64_t proc_ro, uint64_t* out) const {
+    if (off_ == nullptr) return false;
+    return ReadU64(proc_ro, off_->ProcROUcred(), out);
+}
+
+bool KernelStructAccessor::ProcROTask(uint64_t proc_ro, uint64_t* out) const {
+    if (off_ == nullptr) return false;
+    return ReadU64(proc_ro, off_->ProcROTask(), out);
+}
+
+// ---- ucred ---------------------------------------------------------------
+bool KernelStructAccessor::UcredUID(uint64_t ucred, uint32_t* out) const {
+    if (off_ == nullptr) return false;
+    return ReadU32(ucred, off_->UcredUID(), out);
+}
+
+bool KernelStructAccessor::UcredRUID(uint64_t ucred, uint32_t* out) const {
+    if (off_ == nullptr) return false;
+    return ReadU32(ucred, off_->UcredRUID(), out);
+}
+
+bool KernelStructAccessor::UcredSVUID(uint64_t ucred, uint32_t* out) const {
+    if (off_ == nullptr) return false;
+    return ReadU32(ucred, off_->UcredSVUID(), out);
+}
+
+bool KernelStructAccessor::UcredGID(uint64_t ucred, uint32_t* out) const {
+    if (off_ == nullptr) return false;
+    return ReadU32(ucred, off_->UcredGID(), out);
+}
+
+bool KernelStructAccessor::SetUcredUID(uint64_t ucred, uint32_t uid) const {
+    if (off_ == nullptr) return false;
+    return WriteU32(ucred, off_->UcredUID(), uid);
+}
+
+bool KernelStructAccessor::SetUcredGID(uint64_t ucred, uint32_t gid) const {
+    if (off_ == nullptr) return false;
+    return WriteU32(ucred, off_->UcredGID(), gid);
+}
+
+// cr_groups[0..count)：连续 count 个 uint32（count 上限 16，见头文件）
+bool KernelStructAccessor::UcredGroups(uint64_t ucred, uint32_t* out, int count) const {
+    if (off_ == nullptr || out == nullptr || count <= 0 || count > 16) return false;
+    uint32_t off = off_->UcredGroups();
+    if (off == 0 || ucred == 0) return false;
+    return ReadBytes(km_, ucred + off, out, (size_t)count * sizeof(uint32_t));
+}
+
+bool KernelStructAccessor::UcredLabelSandbox(uint64_t ucred, uint64_t* out) const {
+    if (off_ == nullptr) return false;
+    return ReadU64(ucred, off_->LabelSandbox(), out);
+}
+
+bool KernelStructAccessor::UcredLabelAMFI(uint64_t ucred, uint64_t* out) const {
+    if (off_ == nullptr) return false;
+    return ReadU64(ucred, off_->LabelAMFI(), out);
+}
+
+// ---- task ----------------------------------------------------------------
+bool KernelStructAccessor::TaskItkSpace(uint64_t task, uint64_t* out) const {
+    if (off_ == nullptr) return false;
+    return ReadU64(task, off_->TaskItkSpace(), out);
+}
+
+bool KernelStructAccessor::TaskVMMap(uint64_t task, uint64_t* out) const {
+    if (off_ == nullptr) return false;
+    return ReadU64(task, off_->TaskVMMap(), out);
+}
+
+// ---- ipc_port ------------------------------------------------------------
+bool KernelStructAccessor::IpcPortKObject(uint64_t port, uint64_t* out) const {
+    if (off_ == nullptr) return false;
+    return ReadU64(port, off_->IpcPortKObject(), out);
+}
+
+bool KernelStructAccessor::IpcPortRights(uint64_t port, uint64_t* out) const {
+    if (off_ == nullptr) return false;
+    return ReadU64(port, off_->IpcPortRights(), out);
+}
+
+bool KernelStructAccessor::IpcPortNSRequests(uint64_t port, uint64_t* out) const {
+    if (off_ == nullptr) return false;
+    return ReadU64(port, off_->IpcPortNSRequests(), out);
+}
+
+// ---- vm_map --------------------------------------------------------------
+bool KernelStructAccessor::VMMapHdr(uint64_t vm_map, uint64_t* out) const {
+    if (off_ == nullptr) return false;
+    return ReadU64(vm_map, off_->VMMapHdr(), out);
+}
+
+bool KernelStructAccessor::VMMapEntryLink(uint64_t entry, uint64_t* out) const {
+    if (off_ == nullptr) return false;
+    return ReadU64(entry, off_->VMMapEntryLink(), out);
+}
+
+// ---- 组合读取 ------------------------------------------------------------
+// proc -> p_proc_ro -> p_ucred
+uint64_t KernelStructAccessor::UcredOfProc(uint64_t proc) const {
+    uint64_t proc_ro = 0;
+    if (!ProcProcRO(proc, &proc_ro)) return 0;
+    uint64_t ucred = 0;
+    if (!ProcROUcred(proc_ro, &ucred)) return 0;
+    return ucred;
+}
+
+// proc -> p_proc_ro -> task
+uint64_t KernelStructAccessor::TaskOfProc(uint64_t proc) const {
+    uint64_t proc_ro = 0;
+    if (!ProcProcRO(proc, &proc_ro)) return 0;
+    uint64_t task = 0;
+    if (!ProcROTask(proc_ro, &task)) return 0;
+    return task;
+}
+
+// ---- 进程链表 ------------------------------------------------------------
+// allproc -> p_list_le_next 链（防自环，最多 max_walk 步）
+uint64_t KernelStructAccessor::FindProcByPid(uint64_t allproc, uint32_t pid, int max_walk) const {
+    if (allproc == 0 || max_walk <= 0) return 0;
+    uint64_t cur = allproc;
+    for (int i = 0; i < max_walk; i++) {
+        if (cur == 0) return 0;
+        uint32_t cur_pid = 0;
+        if (!ProcPid(cur, &cur_pid)) return 0;
+        if (cur_pid == pid) return cur;
+        uint64_t next = 0;
+        if (!ProcListNext(cur, &next)) return 0;
+        if (next == cur) return 0;   // 自环 → 停止
+        cur = next;
+    }
+    return 0;
+}
+
+int KernelStructAccessor::WalkProcPids(uint64_t allproc, uint32_t* pids, int max_count,
+                                        int max_walk) const {
+    if (allproc == 0 || pids == nullptr || max_count <= 0 || max_walk <= 0) return 0;
+    int written = 0;
+    uint64_t cur = allproc;
+    for (int i = 0; i < max_walk && written < max_count; i++) {
+        if (cur == 0) break;
+        uint32_t cur_pid = 0;
+        if (!ProcPid(cur, &cur_pid)) break;
+        pids[written++] = cur_pid;
+        uint64_t next = 0;
+        if (!ProcListNext(cur, &next)) break;
+        if (next == cur) break;      // 自环 → 停止
+        cur = next;
+    }
+    return written;
+}
+
+// ---- 80 项样本偏移 --------------------------------------------------------
+uint64_t KernelStructAccessor::SampleOffset(int idx) const {
+    if (off_ == nullptr) return 0;
+    if (idx < 0 || idx >= 80) return 0;              // 80 项表越界
+    if (!off_->SampleFieldFound(idx)) return 0;
+    return off_->SampleField(idx);
+}
+
+bool KernelStructAccessor::ReadSampleU64(uint64_t base, int idx, uint64_t* out) const {
+    if (out == nullptr || base == 0) return false;
+    uint64_t off = SampleOffset(idx);
+    if (off == 0) return false;
+    uint64_t v = 0;
+    if (!ReadBytes(km_, base + off, &v, sizeof(v))) return false;
+    *out = v;
+    return true;
+}
+
+bool KernelStructAccessor::ReadSampleU32(uint64_t base, int idx, uint32_t* out) const {
+    if (out == nullptr || base == 0) return false;
+    uint64_t off = SampleOffset(idx);
+    if (off == 0) return false;
+    uint32_t v = 0;
+    if (!ReadBytes(km_, base + off, &v, sizeof(v))) return false;
+    *out = v;
+    return true;
+}
+
+// 19 字段里非 0 的个数（硬编码表 = 19，RuntimeXpf 占位表未覆盖 = 0）
+int KernelStructAccessor::UsableFieldCount() const {
+    if (off_ == nullptr) return 0;
+    int n = 0;
+    const uint32_t vals[19] = {
+        off_->ProcProcRO(), off_->ProcROUcred(), off_->ProcROTask(), off_->ProcPid(),
+        off_->ProcListNext(),
+        off_->UcredUID(), off_->UcredRUID(), off_->UcredSVUID(), off_->UcredGID(),
+        off_->UcredGroups(), off_->LabelSandbox(), off_->LabelAMFI(),
+        off_->TaskItkSpace(), off_->TaskVMMap(),
+        off_->IpcPortKObject(), off_->IpcPortRights(), off_->IpcPortNSRequests(),
+        off_->VMMapHdr(), off_->VMMapEntryLink(),
+    };
+    for (int i = 0; i < 19; i++) {
+        if (vals[i] != 0) n++;
+    }
+    return n;
+}
+
+int KernelStructAccessor::TotalFieldCount() { return 19; }
+
+} // namespace kernel

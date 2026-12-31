@@ -1,0 +1,233 @@
+#!/usr/bin/env python3
+"""test_kernel_struct_accessor.py — 第 20 轮：kernel::KernelStructAccessor 对拍
+
+做六件事：
+  1. 头文件 / 源文件方法集合对拍（35 个成员声明，逐个在 .cpp 有实现）
+  2. IOffsetProvider 的 19 个偏移访问器在 KernelStructAccessor.cpp 里全部被消费，
+     且 UsableFieldCount() 的 vals[19] 顺序 == IOffsetProvider.h 声明顺序（逐项）
+  3. 「偏移 0 视为未解析」守卫：ReadU32/ReadU64/WriteU32/WriteU64/ReadU64Abs/ReadU32Abs
+     都有 off==0 / base==0 / addr==0 早退；SampleOffset 有 idx<0 || idx>=80 越界守卫
+  4. 组合链路：UcredOfProc / TaskOfProc 都走 ProcProcRO → ProcROUcred/ProcROTask
+  5. CMakeLists.txt 已收录 src/kernel/KernelStructAccessor.cpp
+  6. 编译 + 运行 tests/kernel_struct_accessor_test.cpp（断言数 >= 151）
+
+运行: python3 tests/test_kernel_struct_accessor.py
+"""
+
+import pathlib
+import re
+import subprocess
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+SCRATCH = ROOT / ".slb-scratch"
+SCRATCH.mkdir(exist_ok=True)
+TEST_CPP = ROOT / "tests/kernel_struct_accessor_test.cpp"
+
+fails = []
+checks = 0
+
+
+def check(cond, msg):
+    global checks
+    checks += 1
+    if not cond:
+        fails.append(msg)
+        print(f"FAIL  {msg}")
+
+
+def read(p):
+    return (ROOT / p).read_text(encoding="utf-8", errors="replace")
+
+
+# 头文件里声明的非内联成员（构造 + 34 个方法，共 35）
+EXPECT_METHODS = [
+    "KernelStructAccessor",          # 构造
+    "ReadU32", "ReadU64", "WriteU32", "WriteU64", "ReadU64Abs", "ReadU32Abs",
+    "ProcPid", "ProcProcRO", "ProcListNext",
+    "ProcROUcred", "ProcROTask",
+    "UcredUID", "UcredRUID", "UcredSVUID", "UcredGID",
+    "SetUcredUID", "SetUcredGID", "UcredGroups",
+    "UcredLabelSandbox", "UcredLabelAMFI",
+    "TaskItkSpace", "TaskVMMap",
+    "IpcPortKObject", "IpcPortRights", "IpcPortNSRequests",
+    "VMMapHdr", "VMMapEntryLink",
+    "UcredOfProc", "TaskOfProc",
+    "FindProcByPid", "WalkProcPids",
+    "SampleOffset", "ReadSampleU64", "ReadSampleU32",
+    "UsableFieldCount", "TotalFieldCount",
+]
+
+# IOffsetProvider 的 19 个偏移访问器（声明顺序）
+OFFSET_GETTERS = [
+    "ProcProcRO", "ProcROUcred", "ProcROTask", "ProcPid", "ProcListNext",
+    "UcredUID", "UcredRUID", "UcredSVUID", "UcredGID", "UcredGroups",
+    "LabelSandbox", "LabelAMFI",
+    "TaskItkSpace", "TaskVMMap",
+    "IpcPortKObject", "IpcPortRights", "IpcPortNSRequests",
+    "VMMapHdr", "VMMapEntryLink",
+]
+
+
+def func_body(src, name):
+    """截取 KernelStructAccessor::<name>(...) { ... } 的函数体（按大括号配平）。"""
+    m = re.search(r"KernelStructAccessor::" + re.escape(name) + r"\s*\(", src)
+    if not m:
+        return ""
+    i = src.find("{", m.end())
+    if i < 0:
+        return ""
+    depth = 0
+    for j in range(i, len(src)):
+        if src[j] == "{":
+            depth += 1
+        elif src[j] == "}":
+            depth -= 1
+            if depth == 0:
+                return src[i:j + 1]
+    return ""
+
+
+def main():
+    h = read("include/kernel/KernelStructAccessor.h")
+    cpp = read("src/kernel/KernelStructAccessor.cpp")
+    iop = read("include/kernel/IOffsetProvider.h")
+    cmake = read("CMakeLists.txt")
+
+    # ---- 1. 头 / 源 方法集合对拍 ----
+    for m in EXPECT_METHODS:
+        # 头文件：函数声明（去内联：Valid/Memory/Offsets/SampleOffsetCount 是内联的不在表里）
+        check(m in h, f"KernelStructAccessor.h 缺成员 {m}")
+        # 源文件：KernelStructAccessor::<name>
+        check(f"KernelStructAccessor::{m}(" in cpp, f"KernelStructAccessor.cpp 缺实现 {m}")
+
+    # 反向：.cpp 里出现的 KernelStructAccessor::xxx( 不得有头文件之外的（除命名空间）
+    impl = set(re.findall(r"KernelStructAccessor::(\w+)\s*\(", cpp))
+    check(impl == set(EXPECT_METHODS),
+          f".cpp 方法集合与期望不符: 多 {sorted(impl - set(EXPECT_METHODS))} / "
+          f"少 {sorted(set(EXPECT_METHODS) - impl)}")
+    check(len(EXPECT_METHODS) == 37, f"成员数应为 37，脚本内是 {len(EXPECT_METHODS)}")
+
+    # ---- 2. 19 个偏移访问器全部被消费 + UsableFieldCount 顺序对拍 ----
+    for g in OFFSET_GETTERS:
+        check(f"off_->{g}()" in cpp, f"KernelStructAccessor.cpp 未消费 IOffsetProvider::{g}()")
+
+    # IOffsetProvider.h 里 19 个 getter 的声明顺序
+    hdr_decl = re.findall(r"virtual uint32_t (\w+)\(\) const = 0;", iop)
+    hdr_decl_19 = [x for x in hdr_decl if x in OFFSET_GETTERS]
+    check(hdr_decl_19 == OFFSET_GETTERS,
+          f"IOffsetProvider.h 19 getter 声明顺序变了: {hdr_decl_19}")
+
+    body = func_body(cpp, "UsableFieldCount")
+    check(body != "", "找不到 UsableFieldCount 函数体")
+    m = re.search(r"vals\[19\]\s*=\s*\{(.*?)\};", body, re.S)
+    check(m is not None, "UsableFieldCount 缺 vals[19] 初始化")
+    if m:
+        used = re.findall(r"off_->(\w+)\(\)", m.group(1))
+        check(len(used) == 19, f"vals[19] 只列了 {len(used)} 项")
+        check(used == OFFSET_GETTERS, f"vals[19] 顺序与 IOffsetProvider 不一致: {used}")
+    check("for (int i = 0; i < 19; i++)" in body, "UsableFieldCount 循环上限不是 19")
+    tb = func_body(cpp, "TotalFieldCount")
+    check("return 19;" in tb, "TotalFieldCount 应返回 19")
+
+    # ---- 3. 零偏移 / 零地址 守卫 ----
+    for fn, need in (
+        ("ReadU32", "off == 0 || base == 0"),
+        ("ReadU64", "off == 0 || base == 0"),
+        ("WriteU32", "off == 0 || base == 0"),
+        ("WriteU64", "off == 0 || base == 0"),
+    ):
+        b = func_body(cpp, fn)
+        check(b != "", f"找不到 {fn}")
+        check("off == 0" in b and "base == 0" in b, f"{fn} 缺 off/base 零值守卫")
+        check(need in b, f"{fn} 守卫条件不是 `{need}`")
+    for fn in ("ReadU64Abs", "ReadU32Abs"):
+        b = func_body(cpp, fn)
+        check("addr == 0" in b, f"{fn} 缺 addr == 0 守卫")
+    # 统一字节读写：km == nullptr / addr == 0 / 长度校验
+    m = re.search(r"inline bool ReadBytes\(.*?\n\}", cpp, re.S)
+    check(m is not None, "缺 ReadBytes 辅助函数")
+    if m:
+        rb = m.group(0)
+        check("km == nullptr" in rb and "addr == 0" in rb, "ReadBytes 缺空指针/零地址守卫")
+        check("== (ssize_t)len" in rb, "ReadBytes 未校验读回字节数 == len")
+    m = re.search(r"inline bool WriteBytes\(.*?\n\}", cpp, re.S)
+    check(m is not None, "缺 WriteBytes 辅助函数")
+    if m:
+        wb = m.group(0)
+        check("km == nullptr" in wb and "addr == 0" in wb, "WriteBytes 缺空指针/零地址守卫")
+        check("== (ssize_t)len" in wb, "WriteBytes 未校验写入字节数 == len")
+
+    # UcredGroups 上限 16；SampleOffset 越界 80
+    bg = func_body(cpp, "UcredGroups")
+    check("count <= 0 || count > 16" in bg, "UcredGroups 缺 count 上下界守卫")
+    bs = func_body(cpp, "SampleOffset")
+    check("idx < 0 || idx >= 80" in bs, "SampleOffset 缺 idx 越界守卫")
+    check("SampleFieldFound(idx)" in bs and "SampleField(idx)" in bs,
+          "SampleOffset 未同时查 Found 与取 Field")
+
+    # 链表防自环
+    bf = func_body(cpp, "FindProcByPid")
+    check("if (next == cur) return 0;" in bf, "FindProcByPid 缺自环守卫")
+    check("max_walk <= 0" in bf, "FindProcByPid 缺 max_walk 守卫")
+    bw = func_body(cpp, "WalkProcPids")
+    check("if (next == cur) break;" in bw, "WalkProcPids 缺自环守卫")
+    check("written < max_count" in bw, "WalkProcPids 缺 max_count 截断")
+    check("i < max_walk" in bw, "WalkProcPids 缺 max_walk 上限")
+
+    # ---- 4. 组合链路 ----
+    bu = func_body(cpp, "UcredOfProc")
+    check("ProcProcRO(proc, &proc_ro)" in bu and "ProcROUcred(proc_ro, &ucred)" in bu,
+          "UcredOfProc 未走 proc -> proc_ro -> ucred")
+    bt = func_body(cpp, "TaskOfProc")
+    check("ProcProcRO(proc, &proc_ro)" in bt and "ProcROTask(proc_ro, &task)" in bt,
+          "TaskOfProc 未走 proc -> proc_ro -> task")
+
+    # ---- 5. CMakeLists 收录 ----
+    check("src/kernel/KernelStructAccessor.cpp" in cmake,
+          "CMakeLists.txt SOURCES 未收录 src/kernel/KernelStructAccessor.cpp")
+    check("第 20 轮" in cmake, "CMakeLists.txt 缺第 20 轮注释")
+
+    # 头文件存在 + 单测存在
+    check((ROOT / "include/kernel/KernelStructAccessor.h").exists(), "头文件不存在")
+    check((ROOT / "src/kernel/KernelStructAccessor.cpp").exists(), "源文件不存在")
+    check(TEST_CPP.exists(), "tests/kernel_struct_accessor_test.cpp 不存在")
+    if TEST_CPP.exists():
+        t = read("tests/kernel_struct_accessor_test.cpp")
+        check("[kernel_struct_accessor_test] checks=" in t, "C++ 单测缺统计行")
+        # 单测必须覆盖：17/26 占位表 + 0 偏移不下发读请求
+        check("read_calls == before" in t, "C++ 单测缺「0 偏移不下发读请求」断言")
+        check("UsableFieldCount() == 0" in t, "C++ 单测缺占位表 UsableFieldCount==0 断言")
+
+    # ---- 6. 编译 + 运行 C++ 单测 ----
+    exe = SCRATCH / "kernel_struct_accessor_test"
+    cmd = [
+        "g++", "-std=c++17", "-O0", "-Wall", "-Wextra",
+        f"-I{ROOT / 'include'}",
+        str(TEST_CPP),
+        str(ROOT / "src/kernel/KernelStructAccessor.cpp"),
+        str(ROOT / "src/kernel/XpfPatchfinder.cpp"),
+        str(ROOT / "src/kernel/UserOffsetStore.cpp"),
+        str(ROOT / "src/kernel/VersionSupport.cpp"),
+        str(ROOT / "src/kernel/VersionedOffsetProvider.cpp"),
+        "-ldl", "-o", str(exe),
+    ]
+    r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+    check(r.returncode == 0, f"C++ 单测编译失败: {r.stderr[:400]}")
+    if r.returncode == 0:
+        run = subprocess.run([str(exe)], cwd=ROOT, capture_output=True, text=True)
+        out = run.stdout + run.stderr
+        m2 = re.search(r"\[kernel_struct_accessor_test\] checks=(\d+) fails=(\d+)", out)
+        check(m2 is not None, "C++ 单测没有输出统计行")
+        if m2:
+            n_checks, n_fails = int(m2.group(1)), int(m2.group(2))
+            print(f"[kernel_struct_accessor_test] checks={n_checks} fails={n_fails}")
+            check(n_fails == 0, f"C++ 单测失败 {n_fails} 项")
+            check(n_checks >= 151, f"C++ 断言数 {n_checks} < 151")
+
+    print(f"[test_kernel_struct_accessor] checks={checks} fails={len(fails)}")
+    return 0 if not fails else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

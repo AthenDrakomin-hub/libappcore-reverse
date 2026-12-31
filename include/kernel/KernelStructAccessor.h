@@ -1,0 +1,95 @@
+// KernelStructAccessor.h - 基于 IOffsetProvider 19 字段偏移的内核结构访问器
+// 第 20 轮：把 IOffsetProvider 的 19 个偏移访问器（+ 80 项 SampleField）做成统一消费入口，
+//          供 KernelUcredStealer / 其它内核原语复用，避免各处重复手写「读 + 偏移」并各自漏判 0。
+//
+// 语义约定：
+//   - 偏移 == 0 视为「该版本未解析」（iOS 17/18/26 的 OffsetProviderRuntimeXpf 全为 0），
+//     所有读/写直接返回 false，不下发 0 偏移的读请求（避免读到结构头部垃圾值）。
+//   - base == 0 视为无效地址，直接返回 false。
+//   - 读成功判据：IKernelMemory::Read 返回的字节数 == sizeof(T)。
+#pragma once
+#include "IKernelMemory.h"
+#include "IOffsetProvider.h"
+#include <cstdint>
+
+namespace kernel {
+
+class KernelStructAccessor {
+public:
+    KernelStructAccessor(IKernelMemory* km, IOffsetProvider* off);
+
+    bool Valid() const { return km_ != nullptr && off_ != nullptr; }
+    IKernelMemory* Memory() const { return km_; }
+    IOffsetProvider* Offsets() const { return off_; }
+
+    // ---- 原始读写（偏移/地址为 0 直接失败）----
+    bool ReadU32(uint64_t base, uint32_t off, uint32_t* out) const;
+    bool ReadU64(uint64_t base, uint32_t off, uint64_t* out) const;
+    bool WriteU32(uint64_t base, uint32_t off, uint32_t val) const;
+    bool WriteU64(uint64_t base, uint32_t off, uint64_t val) const;
+    bool ReadU64Abs(uint64_t addr, uint64_t* out) const;
+    bool ReadU32Abs(uint64_t addr, uint32_t* out) const;
+
+    // ---- proc_t ----
+    bool ProcPid(uint64_t proc, uint32_t* out) const;          // ProcPid()
+    bool ProcProcRO(uint64_t proc, uint64_t* out) const;       // ProcProcRO()
+    bool ProcListNext(uint64_t proc, uint64_t* out) const;     // ProcListNext()
+
+    // ---- proc_ro ----
+    bool ProcROUcred(uint64_t proc_ro, uint64_t* out) const;   // ProcROUcred()
+    bool ProcROTask(uint64_t proc_ro, uint64_t* out) const;    // ProcROTask()
+
+    // ---- ucred ----
+    bool UcredUID(uint64_t ucred, uint32_t* out) const;
+    bool UcredRUID(uint64_t ucred, uint32_t* out) const;
+    bool UcredSVUID(uint64_t ucred, uint32_t* out) const;
+    bool UcredGID(uint64_t ucred, uint32_t* out) const;
+    bool SetUcredUID(uint64_t ucred, uint32_t uid) const;
+    bool SetUcredGID(uint64_t ucred, uint32_t gid) const;
+    // 读 cr_groups[0..count)（count 上限 16）
+    bool UcredGroups(uint64_t ucred, uint32_t* out, int count) const;
+    // cr_label 的两个 perpolicy 偏移（LabelSandbox / LabelAMFI）
+    bool UcredLabelSandbox(uint64_t ucred, uint64_t* out) const;
+    bool UcredLabelAMFI(uint64_t ucred, uint64_t* out) const;
+
+    // ---- task ----
+    bool TaskItkSpace(uint64_t task, uint64_t* out) const;
+    bool TaskVMMap(uint64_t task, uint64_t* out) const;
+
+    // ---- ipc_port ----
+    bool IpcPortKObject(uint64_t port, uint64_t* out) const;
+    bool IpcPortRights(uint64_t port, uint64_t* out) const;
+    bool IpcPortNSRequests(uint64_t port, uint64_t* out) const;
+
+    // ---- vm_map ----
+    bool VMMapHdr(uint64_t vm_map, uint64_t* out) const;
+    bool VMMapEntryLink(uint64_t entry, uint64_t* out) const;
+
+    // ---- 组合读取（任一步失败返回 0）----
+    uint64_t UcredOfProc(uint64_t proc) const;   // proc -> proc_ro -> ucred
+    uint64_t TaskOfProc(uint64_t proc) const;    // proc -> proc_ro -> task
+
+    // ---- 进程链表（allproc -> p_list_le_next）----
+    // 最多走 max_walk 步（防坏链/自环）；找到返回 proc 地址，否则 0
+    uint64_t FindProcByPid(uint64_t allproc, uint32_t pid, int max_walk = 4096) const;
+    // 把链上的 pid 依次写入 out，返回写入个数（最多 max_count 个，max_walk 步内）
+    int WalkProcPids(uint64_t allproc, uint32_t* pids, int max_count, int max_walk = 4096) const;
+
+    // ---- 80 项样本偏移（第 17 轮 SampleField，只对 17/18/26 有值）----
+    // SampleOffset(idx): idx 越界或未命中返回 0
+    uint64_t SampleOffset(int idx) const;
+    bool ReadSampleU64(uint64_t base, int idx, uint64_t* out) const;
+    bool ReadSampleU32(uint64_t base, int idx, uint32_t* out) const;
+    int SampleOffsetCount() const { return off_ ? off_->SampleOverrideCount() : 0; }
+
+    // 19 字段里非 0 的个数（硬编码表 = 19，RuntimeXpf 占位表 = 0）
+    int UsableFieldCount() const;
+    // 字段总数（IOffsetProvider 的 19 个偏移访问器）
+    static int TotalFieldCount();
+
+private:
+    IKernelMemory* km_;
+    IOffsetProvider* off_;
+};
+
+} // namespace kernel

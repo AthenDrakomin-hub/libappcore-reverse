@@ -16,7 +16,7 @@ libappcore-reverse/
 │   ├── kernel/             # 内核读写原语 (版本支持 15.0–26.0.99，含 libxpf 运行时偏移解析)
 │   ├── permissions/        # 权限提升 (ucred/MacDirtyCow；iOS 17/18 securityd-first 阶段机)
 │   └── keychain/           # AKS 钥匙串解密
-├── include/                # 头文件 (43个)
+├── include/                # 头文件 (44个)
 ├── server/                 # 多租户远程接收服务器 (Python/Flask)
 │   ├── appcore_server.py   # 核心服务端
 │   ├── database.py         # 数据库模型 (8表)
