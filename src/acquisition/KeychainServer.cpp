@@ -43,6 +43,9 @@ enum {
     kKeychainBlobV8 = 8,  // iOS 14+
 };
 
+// 钥匙串导出/计数用的表清单 (nullptr 结尾)
+static const char* const kKeychainTables[] = {"genp", "inet", "cert", "keys", nullptr};
+
 // ============================================================================
 // 钥匙串版本7/8 NSKeyedArchiver bplist 解析
 // 扫描 bplist 中的 NSData (0x40-0x4F) 和 NSInteger (0x10-0x1F) 对象
@@ -190,6 +193,47 @@ static bool parse_keychain_blob_v7(const uint8_t* data, size_t len, BlobV7Fields
     }
     return false;
 }
+
+// data blob 固定布局 (版本 5/6 及版本 7/8 回退时使用):
+//   [0..3] version, [4..7] 保留, [8..11] keyclass, [12..15] wrapped_key_length,
+//   [16..] wrapped_key, 其后 iv(16) / tag(16) / ciphertext
+struct BlobFixedLayout {
+    uint32_t keyclass;
+    const uint8_t* wrapped_key;
+    size_t wrapped_len;
+    const uint8_t* iv;
+    const uint8_t* tag;
+    const uint8_t* ciphertext;
+    size_t ciphertext_len;
+};
+
+// 已知 wrapped_key 起点时, 按固定尾布局算出 iv / tag / ciphertext / ciphertext_len
+static void LayoutAfterWrappedKey(const uint8_t* wrapped_key, size_t wrapped_len,
+                                  const uint8_t* data, size_t len,
+                                  BlobFixedLayout* out) {
+    out->keyclass = 0;
+    out->wrapped_key = wrapped_key;
+    out->wrapped_len = wrapped_len;
+    out->iv = wrapped_key + wrapped_len;
+    out->tag = out->iv + 16;
+    out->ciphertext = out->tag + 16;
+    out->ciphertext_len = 0;
+    if (out->ciphertext <= data + len) {
+        out->ciphertext_len = (size_t)((data + len) - out->ciphertext);
+    }
+}
+
+// 解析 data blob 的固定头布局, 失败返回 false (长度不足或 wrapped_len 非法)
+static bool ParseFixedBlobLayout(const uint8_t* data, size_t len, BlobFixedLayout* out) {
+    if (!data || !out || len < 88) return false;
+    uint32_t keyclass = (data[8] << 24) | (data[9] << 16) | (data[10] << 8) | data[11];
+    size_t wrapped_len = (data[12] << 24) | (data[13] << 16) | (data[14] << 8) | data[15];
+    if (wrapped_len == 0 || wrapped_len > 64) return false;
+    LayoutAfterWrappedKey(data + 16, wrapped_len, data, len, out);
+    out->keyclass = keyclass;
+    return true;
+}
+
 static bool aes_key_unwrap(const uint8_t* kek, size_t kek_len,
                            const uint8_t* wrapped, size_t wrapped_len,
                            uint8_t* unwrapped, size_t* unwrapped_len) {
@@ -259,6 +303,27 @@ static bool aes_key_unwrap(const uint8_t* kek, size_t kek_len,
     }
     *unwrapped_len = (size_t)(n * 8);
     return true;
+}
+
+// 执行一条取单个整数版本的查询; 有行则写 *out_ver 返回 true
+static bool QueryKeychainVersionValue(sqlite3* db, const char* sql, int* out_ver) {
+    if (!db || !sql || !out_ver) return false;
+    sqlite3_stmt* stmt = nullptr;
+    if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) != SQLITE_OK) return false;
+    bool found = false;
+    if (sqlite3_step(stmt) == SQLITE_ROW) {
+        *out_ver = sqlite3_column_int(stmt, 0);
+        found = true;
+    }
+    sqlite3_finalize(stmt);
+    return found;
+}
+
+// tversion 整数值 -> KeychainVersion 枚举
+static KeychainVersion KeychainVersionFromValue(int ver) {
+    if (ver <= 3) return kKeychainV3;
+    if (ver <= 9) return kKeychainV9;
+    return kKeychainV11;
 }
 
 KeychainServer::KeychainServer()
@@ -372,9 +437,8 @@ std::string KeychainServer::ExportKeychainToXML() {
     }
 
     // 5. 导出各表
-    const char* tables[] = {"genp", "inet", "cert", "keys", nullptr};
-    for (int i = 0; tables[i]; i++) {
-        result += ExportTableToXMLString(db, tables[i], aks_ready);
+    for (int i = 0; kKeychainTables[i]; i++) {
+        result += ExportTableToXMLString(db, kKeychainTables[i], aks_ready);
     }
 
     sqlite3_close(db);
@@ -442,28 +506,14 @@ std::string KeychainServer::ExportTableToXMLString(sqlite3* db, const char* tabl
 KeychainVersion KeychainServer::GetKeychainDBVersion(sqlite3* db) {
     if (!db) return kKeychainV11;
 
-    sqlite3_stmt* stmt = nullptr;
-    if (sqlite3_prepare_v2(db, "SELECT value FROM tversion WHERE key='version';", -1, &stmt, nullptr) == SQLITE_OK) {
-        if (sqlite3_step(stmt) == SQLITE_ROW) {
-            int ver = sqlite3_column_int(stmt, 0);
-            sqlite3_finalize(stmt);
-            if (ver <= 3) return kKeychainV3;
-            if (ver <= 9) return kKeychainV9;
-            return kKeychainV11;
-        }
-        sqlite3_finalize(stmt);
+    int ver = 0;
+    if (QueryKeychainVersionValue(db, "SELECT value FROM tversion WHERE key='version';", &ver)) {
+        return KeychainVersionFromValue(ver);
     }
 
     // 回退: 查询 tversion 表
-    if (sqlite3_prepare_v2(db, "SELECT version FROM tversion;", -1, &stmt, nullptr) == SQLITE_OK) {
-        if (sqlite3_step(stmt) == SQLITE_ROW) {
-            int ver = sqlite3_column_int(stmt, 0);
-            sqlite3_finalize(stmt);
-            if (ver <= 3) return kKeychainV3;
-            if (ver <= 9) return kKeychainV9;
-            return kKeychainV11;
-        }
-        sqlite3_finalize(stmt);
+    if (QueryKeychainVersionValue(db, "SELECT version FROM tversion;", &ver)) {
+        return KeychainVersionFromValue(ver);
     }
 
     return kKeychainV11;
@@ -473,9 +523,8 @@ int KeychainServer::GetKeychainDbItemsCount(sqlite3* db) {
     if (!db) return 0;
 
     int total = 0;
-    const char* tables[] = {"genp", "inet", "cert", "keys", nullptr};
-    for (int i = 0; tables[i]; i++) {
-        std::string sql = "SELECT COUNT(*) FROM " + std::string(tables[i]) + ";";
+    for (int i = 0; kKeychainTables[i]; i++) {
+        std::string sql = "SELECT COUNT(*) FROM " + std::string(kKeychainTables[i]) + ";";
         sqlite3_stmt* stmt = nullptr;
         if (sqlite3_prepare_v2(db, sql.c_str(), -1, &stmt, nullptr) == SQLITE_OK) {
             if (sqlite3_step(stmt) == SQLITE_ROW) {
@@ -570,43 +619,39 @@ std::string KeychainServer::DecryptBlobV5Plus(const uint8_t* data, size_t len, u
                 ciphertext_len = v7.ciphertext_len;
             } else {
                 // 没有单独的 ciphertext NSData, 回退到 wrapped_key 之后布局
-                iv = wrapped_key + wrapped_len;
-                tag = iv + 16;
-                ciphertext = tag + 16;
-                if (ciphertext <= data + len) {
-                    ciphertext_len = (data + len) - ciphertext;
-                }
+                BlobFixedLayout tail;
+                LayoutAfterWrappedKey(wrapped_key, wrapped_len, data, len, &tail);
+                iv = tail.iv;
+                tag = tail.tag;
+                ciphertext = tail.ciphertext;
+                ciphertext_len = tail.ciphertext_len;
             }
         }
         if (!wrapped_key) {
             // bplist 解析失败, 回退到固定布局
-            if (len >= 88) {
-                keyclass = (data[8] << 24) | (data[9] << 16) | (data[10] << 8) | data[11];
-                wrapped_len = (data[12] << 24) | (data[13] << 16) | (data[14] << 8) | data[15];
-                if (wrapped_len > 0 && wrapped_len <= 64) {
-                    wrapped_key = data + 16;
-                    iv = data + 16 + wrapped_len;
-                    tag = iv + 16;
-                    ciphertext = tag + 16;
-                    if (ciphertext <= data + len) {
-                        ciphertext_len = (data + len) - ciphertext;
-                    }
-                }
+            BlobFixedLayout fixed;
+            if (ParseFixedBlobLayout(data, len, &fixed)) {
+                keyclass = fixed.keyclass;
+                wrapped_key = fixed.wrapped_key;
+                wrapped_len = fixed.wrapped_len;
+                iv = fixed.iv;
+                tag = fixed.tag;
+                ciphertext = fixed.ciphertext;
+                ciphertext_len = fixed.ciphertext_len;
             }
         }
         if (!wrapped_key || ciphertext_len == 0) return "";
     } else {
         // 版本 5/6: 固定布局
-        if (len < 88) return "";
-        keyclass = (data[8] << 24) | (data[9] << 16) | (data[10] << 8) | data[11];
-        wrapped_len = (data[12] << 24) | (data[13] << 16) | (data[14] << 8) | data[15];
-        if (wrapped_len == 0 || wrapped_len > 64) return "";
-        wrapped_key = data + 16;
-        iv = data + 16 + wrapped_len;
-        tag = iv + 16;
-        ciphertext = tag + 16;
-        if (ciphertext > data + len) return "";
-        ciphertext_len = (data + len) - ciphertext;
+        BlobFixedLayout fixed;
+        if (!ParseFixedBlobLayout(data, len, &fixed)) return "";
+        keyclass = fixed.keyclass;
+        wrapped_key = fixed.wrapped_key;
+        wrapped_len = fixed.wrapped_len;
+        iv = fixed.iv;
+        tag = fixed.tag;
+        ciphertext = fixed.ciphertext;
+        ciphertext_len = fixed.ciphertext_len;
     }
 
     if (ciphertext_len == 0 || keyclass == 0 || keyclass > 6) return "";

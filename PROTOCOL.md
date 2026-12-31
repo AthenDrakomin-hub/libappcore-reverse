@@ -369,6 +369,44 @@
 > 6 个函数旧路径逐项 + 反向断言直调清零 + 计数 + Linux 探针抽两表与 4 helper 原文配 `kernel::IKernelMemory` /
 > `kernel::IOffsetProvider` 最小 stub 真编译真跑：读/写地址序 UcredUID→GID 4 项与 LabelSandbox→AMFI 2 项、
 > 值回读、zeros 场景、ucred==0 仍照读 4 次）。权限语义与对外协议输出不变。
+>
+> 第 61 轮（实现收口，不改协议输出）：`src/acquisition/KeychainServer.cpp` 三组收口。
+> ① 表清单：新增 `static const char* const kKeychainTables[] = {"genp", "inet", "cert", "keys", nullptr};`
+> （匿名命名空间、`kKeychainBlobV8` 枚举之后），`ExportKeychainToXML` 与 `GetKeychainDbItemsCount` 两处
+> 局部 `const char* tables[] = {"genp","inet","cert","keys",nullptr};` 改为遍历 `kKeychainTables`。
+> ② 版本查询：新增 `static bool QueryKeychainVersionValue(sqlite3* db, const char* sql, int* out_ver)`
+> （`if (!db || !sql || !out_ver) return false;` → `sqlite3_prepare_v2` → `if (sqlite3_step(stmt) ==
+> SQLITE_ROW) { *out_ver = sqlite3_column_int(stmt, 0); found = true; }` → 单出口 `sqlite3_finalize(stmt);`
+> → `return found;`）与 `static KeychainVersion KeychainVersionFromValue(int ver)`（`<=3 → kKeychainV3`、
+> `<=9 → kKeychainV9`、其余 `kKeychainV11`）；`GetKeychainDBVersion` 两段「prepare → step → column_int →
+> finalize → 三档映射」改为 `QueryKeychainVersionValue(db, "SELECT value FROM tversion WHERE key='version';", &ver)`
+> 与回退 `QueryKeychainVersionValue(db, "SELECT version FROM tversion;", &ver)`，命中即
+> `return KeychainVersionFromValue(ver)`，末尾 `return kKeychainV11;`；函数体内 `sqlite3_prepare_v2` /
+> `sqlite3_step` / `sqlite3_finalize` / `sqlite3_column_int` / `ver <= 3` / `ver <= 9` 清零。
+> ③ 固定布局解析：新增 `struct BlobFixedLayout { uint32_t keyclass; const uint8_t* wrapped_key;
+> size_t wrapped_len; const uint8_t* iv; const uint8_t* tag; const uint8_t* ciphertext; size_t ciphertext_len; };`
+> + `static void LayoutAfterWrappedKey(wrapped_key, wrapped_len, data, len, BlobFixedLayout* out)`
+> （`out->iv = wrapped_key + wrapped_len; out->tag = out->iv + 16; out->ciphertext = out->tag + 16;
+> out->ciphertext_len = 0; if (out->ciphertext <= data + len) out->ciphertext_len = (size_t)((data + len) -
+> out->ciphertext);`，`keyclass` 置 0 不透传）+ `static bool ParseFixedBlobLayout(const uint8_t* data,
+> size_t len, BlobFixedLayout* out)`（`if (!data || !out || len < 88) return false;` → `keyclass` 取
+> `data[8..11]` 大端 → `wrapped_len` 取 `data[12..15]` 大端 → `if (wrapped_len == 0 || wrapped_len > 64)
+> return false;` → `LayoutAfterWrappedKey(data + 16, wrapped_len, data, len, out);` → `out->keyclass =
+> keyclass; return true;`）；`DecryptBlobV5Plus` 三处改写：v7/8 无 ciphertext NSData 回退 →
+> `LayoutAfterWrappedKey(wrapped_key, wrapped_len, data, len, &tail)`（取 tail.iv/tag/ciphertext/
+> ciphertext_len，keyclass/wrapped_key 不动）；v7/8 bplist 解析失败回退 → `ParseFixedBlobLayout` 成功才逐项赋值；
+> v5/6 固定布局段 → `if (!ParseFixedBlobLayout(data, len, &fixed)) return "";` + 逐项赋值。函数体内
+> `data[8] << 24` / `data[12] << 24` / `iv = wrapped_key + wrapped_len;` / `iv = data + 16 + wrapped_len;` /
+> `tag = iv + 16;` / `ciphertext = tag + 16;` 清零；v7 有 ciphertext 分支（`iv = v7.ciphertext - 32;` /
+> `tag = v7.ciphertext - 16;`）与 `if (!wrapped_key || ciphertext_len == 0) return "";` 照原。
+> 新增 `tests/test_keychain_server_refactor.py`（87 断言：表清单形态与 2 处使用 + 局部 tables[] 清零 +
+> 版本 helper 形态与 GetKeychainDBVersion 改写/反向断言 + BlobFixedLayout 7 字段序 + 两布局 helper 形态 +
+> DecryptBlobV5Plus 三处改写与旧写法清零 + 全文件 `LayoutAfterWrappedKey(`/`ParseFixedBlobLayout(`/
+> `QueryKeychainVersionValue(`/`KeychainVersionFromValue(` 各计 3 + 位置在构造函数之前 + Linux 探针抽
+> struct/4 个 helper 原文配 sqlite3 最小 stub 真编译真跑：布局指针偏移/len=87&88 边界/wrapped_len=0&65&64
+> 边界/keyclass 大端 0x01020304/ciphertext 越界置 0/版本三档 7 例/QueryKeychainVersionValue 三分支
+> （prepare 失败不写 out 不 finalize、无行 finalize 1 次、有行写 out 且 finalize 1 次）+ 空指针守卫）。
+> 解密语义与对外协议输出不变。
 
 ### 1.4 数据传输
 
