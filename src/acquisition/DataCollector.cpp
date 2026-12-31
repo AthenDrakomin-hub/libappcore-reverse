@@ -94,6 +94,17 @@ static std::string ColumnText(sqlite3_stmt* st, int col) {
     return std::string((const char*)p);
 }
 
+// 第 87 轮：SqliteToXml(115-120) 与 CollectContacts(236-240) 两处逐字同形的 3 行 prepare 失败分支
+// （res.error = std::string("prepare failed: ") + sqlite3_errmsg(db);
+//   sqlite3_close(db);
+//   return res;）
+// → 收口为文件内 static 函数 APPrepareFailed（引用入参保留 res 已设字段，按值返回）。
+static CollectionResult APPrepareFailed(CollectionResult& res, sqlite3* db) {
+    res.error = std::string("prepare failed: ") + sqlite3_errmsg(db);
+    sqlite3_close(db);
+    return res;
+}
+
 // 通用 SQL 采集：将结果拼成 XML 行
 static CollectionResult SqliteToXml(const char* dbPath,
                                     const char* sql,
@@ -114,9 +125,7 @@ static CollectionResult SqliteToXml(const char* dbPath,
     }
     sqlite3_stmt* st = nullptr;
     if (sqlite3_prepare_v2(db, sql, -1, &st, nullptr) != SQLITE_OK) {
-        res.error = std::string("prepare failed: ") + sqlite3_errmsg(db);
-        sqlite3_close(db);
-        return res;
+        return APPrepareFailed(res, db);
     }
 
     std::ostringstream xml;
@@ -234,9 +243,7 @@ CollectionResult DataCollector::CollectContacts(const char* dbPath) {
         // 回退: 最简结构
         const char* sql2 = "SELECT ROWID, First, Last FROM ABPerson ORDER BY ROWID";
         if (sqlite3_prepare_v2(db, sql2, -1, &st, nullptr) != SQLITE_OK) {
-            res.error = std::string("prepare failed: ") + sqlite3_errmsg(db);
-            sqlite3_close(db);
-            return res;
+            return APPrepareFailed(res, db);
         }
     }
 
