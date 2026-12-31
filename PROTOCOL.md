@@ -258,6 +258,21 @@
 > 新增 `static_assert(sizeof(kIosOffsetTables) / sizeof(kIosOffsetTables[0]) == 5, ...)`；
 > `VersionedOffsetProvider.h` 删掉五个已无定义的前向声明（类现在匿名命名空间内）。
 > 逐项数值与 `MajorVersion()/VersionString()` 返回值完全不变，对外协议输出不变。
+>
+> 第 54 轮（实现收口，不改协议输出）：`src/exploit/DopamineStrategies.cpp` 的 7 个策略子类
+> `IsViable()` 原都是「版本/flavor 判定 → `file_exists(<字面量 framework 路径>)`」两段重复，
+> 抽成匿名命名空间的 `FlavorViable(flavor, path)`（`flavor_supported_now(flavor)` 通过后
+> `file_exists(path)`）与 `RangeViable(start, end, path)`（`VersionInRange(ios_version_string(),
+> start, end)` 通过后 `file_exists(path)`）两条 helper；7 个子类各改成一行转发（判定参数逐个照原：
+> Kfd `RangeViable("15.0","16.6.1")`、BadRecovery `RangeViable("15.0","15.8.6")`、WeightBufs
+> `FlavorViable("weightBufs")`、MulticastBytecopy `FlavorViable("multicast_bytecopy")`、DmaFail
+> `FlavorViable("dmaFail")`、Xpf `FlavorViable("xpf")`、Momentarius `FlavorViable("momentarius")`），
+> `file_exists` 的实参由字面量改为 `FrameworkPath()`（返回值即该字面量）。Kfd 原式
+> `DynLibStrategy::IsViable() || file_exists(path)` 中基类分支 = `major∈[15,16] && file_exists(path)`
+> （dladdr 兜底分支恒 false），而 `VersionInRange("15.0","16.6.1")` 已把 major 限定在 15/16，
+> 故与旧式逐项等价。新增 `tests/test_dopamine_strategies.py`（80 断言，源码级对拍，
+> 含反向断言：子类 `IsViable` 体内不得再直调 `file_exists` / `VersionInRange` / 硬编码路径）。
+> 判定结果与对外行为不变。
 
 ### 1.4 数据传输
 
