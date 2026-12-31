@@ -6,6 +6,12 @@
 #import <CommonCrypto/CommonDigest.h>
 #import <UIKit/UIKit.h>
 
+// 第 97 轮：exportThumbnailsToDir: 内 2 处 completion 判空回调收口（失败 / 完成路径统一走此函数）。
+static void ICComplete(void (^completion)(NSArray<NSDictionary*>*, NSError*),
+                       NSArray<NSDictionary*>* items, NSError* error) {
+    if (completion) completion(items, error);
+}
+
 @interface ImgCache ()
 @property (nonatomic, strong) PHCachingImageManager* imageManager;
 @end
@@ -113,7 +119,7 @@
                      maxPixel:(NSUInteger)maxPixel
                    completion:(void (^)(NSArray<NSDictionary*>*, NSError*))completion {
     if (outDir.length == 0) {
-        if (completion) completion(@[], [NSError errorWithDomain:@"ImgCache" code:1
+        ICComplete(completion, @[], [NSError errorWithDomain:@"ImgCache" code:1
                                                         userInfo:@{@"reason": @"invalid outDir"}]);
         return;
     }
@@ -150,7 +156,7 @@
         }
         if (bg != UIBackgroundTaskInvalid) [app endBackgroundTask:bg];
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (completion) completion(items, nil);
+            ICComplete(completion, items, nil);
         });
     });
 }
