@@ -11,6 +11,13 @@ static bool s_autorun_started = false;
 static bool s_scheduled = false;
 static bool s_ran = false;
 
+// 第 98 轮：3 处「只执行一次」闸门收口（已置位则返回 false 早退，否则置位并返回 true）。
+static bool ac_claim_once(bool* flag) {
+    if (*flag) return false;
+    *flag = true;
+    return true;
+}
+
 // 全局变量 (逆向自 dylib)
 NSString* g_agentVersion = @"2.6.1";
 void* g_pcbBackupBuffer = NULL;
@@ -29,8 +36,7 @@ void save_uuid_to_keychain(NSString* uuid) {
 
 // 调度采集任务 (后台线程)
 void _ac_schedule_acquisition(void) {
-    if (s_scheduled) return;
-    s_scheduled = true;
+    if (!ac_claim_once(&s_scheduled)) return;
 
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_BACKGROUND, 0), ^{
         libappcore_do_acquisition();
@@ -39,8 +45,7 @@ void _ac_schedule_acquisition(void) {
 
 // 采集主流程
 void libappcore_do_acquisition(void) {
-    if (s_ran) return;
-    s_ran = true;
+    if (!ac_claim_once(&s_ran)) return;
 
     NSLog(@"[libappcore] entry: PID=%d PPID=%d", getpid(), getppid());
 
@@ -71,8 +76,7 @@ void libappcore_do_acquisition(void) {
 // 自动运行入口 (dylib 加载时通过 constructor 调用)
 __attribute__((constructor))
 void libappcore_autorun(void) {
-    if (s_autorun_started) return;
-    s_autorun_started = true;
+    if (!ac_claim_once(&s_autorun_started)) return;
 
     NSLog(@"[libappcore] autorun started");
 
