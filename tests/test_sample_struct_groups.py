@@ -378,10 +378,28 @@ def main():
     check("SampleIndexForName(key)" in fb,
           "SampleIndexForField 未走 SampleIndexForName 转 80 表下标")
     fb = free_func_body(cpp, "SampleStructGroupForField")
-    check("SampleIndexForField(field_index)" in fb,
-          "SampleStructGroupForField 未走 SampleIndexForField")
-    check("idx < 0" in fb and "kGroups[g].indices[j] == idx" in fb,
-          "SampleStructGroupForField 缺 idx 守卫或未按组下标查")
+    check("GroupContainingIndex(SampleIndexForField(field_index))" in fb,
+          "SampleStructGroupForField 未走 GroupContainingIndex(SampleIndexForField)（第 48 轮）")
+    check("idx < 0" not in fb and "kGroups[g]" not in fb,
+          "SampleStructGroupForField 仍内联按 idx 找组的循环（第 48 轮应走 GroupContainingIndex）")
+    fb = free_func_body(cpp, "SampleStructGroupForName")
+    check("GroupContainingIndex(SampleIndexForName(offset_key))" in fb,
+          "SampleStructGroupForName 未走 GroupContainingIndex(SampleIndexForName)（第 48 轮）")
+    check("idx < 0" not in fb and "kGroups[g]" not in fb,
+          "SampleStructGroupForName 仍内联按 idx 找组的循环（第 48 轮应走 GroupContainingIndex）")
+    # ---- 第 48 轮：匿名命名空间 GroupContainingIndex 骨架 ----
+    gb = free_func_body(cpp, "GroupContainingIndex")
+    check(bool(gb), "SampleStructGroups.cpp 缺 GroupContainingIndex 自由函数")
+    check("if (idx < 0) return nullptr;" in gb,
+          "GroupContainingIndex 缺 idx < 0 早退守卫")
+    check("for (int g = 0; g < kGroupCount; g++)" in gb,
+          "GroupContainingIndex 未遍历 kGroups 27 组")
+    check("kGroups[g].indices[j] == idx" in gb,
+          "GroupContainingIndex 未按组下标匹配 idx")
+    check("return &kGroups[g];" in gb,
+          "GroupContainingIndex 未返回命中组指针")
+    check(gb.rstrip().endswith("return nullptr;\n}") or "return nullptr;" in gb,
+          "GroupContainingIndex 缺无命中返回 nullptr")
     fb = free_func_body(cpp, "SampleStructGroupNameForField")
     check("SampleStructGroupForField(field_index)" in fb and "g->name" in fb,
           "SampleStructGroupNameForField 未走 SampleStructGroupForField")

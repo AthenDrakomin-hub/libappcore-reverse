@@ -108,6 +108,19 @@ static const SampleStructGroup kGroups[] = {
 
 static const int kGroupCount = (int)(sizeof(kGroups) / sizeof(kGroups[0]));
 
+// ---- 第 48 轮：80 表下标 → 所属组（SampleStructGroupForName / ForField 共用）----
+//   idx < 0 → nullptr（SampleIndexForName / SampleIndexForField 的 -1 直接命中此分支）；
+//   遍历 27 组，命中 kGroups[g].indices[j] == idx 即返回该组；无 → nullptr。
+const SampleStructGroup* GroupContainingIndex(int idx) {
+    if (idx < 0) return nullptr;
+    for (int g = 0; g < kGroupCount; g++) {
+        for (int j = 0; j < kGroups[g].count; j++) {
+            if (kGroups[g].indices[j] == idx) return &kGroups[g];
+        }
+    }
+    return nullptr;
+}
+
 } // namespace
 
 int SampleStructGroupCount() { return kGroupCount; }
@@ -143,15 +156,9 @@ int SampleIndexForName(const char* offset_key) {
     return -1;
 }
 
+// 第 48 轮：按 idx 找组的嵌套循环走匿名命名空间 GroupContainingIndex
 const SampleStructGroup* SampleStructGroupForName(const char* offset_key) {
-    int idx = SampleIndexForName(offset_key);
-    if (idx < 0) return nullptr;
-    for (int g = 0; g < kGroupCount; g++) {
-        for (int j = 0; j < kGroups[g].count; j++) {
-            if (kGroups[g].indices[j] == idx) return &kGroups[g];
-        }
-    }
-    return nullptr;
+    return GroupContainingIndex(SampleIndexForName(offset_key));
 }
 
 int SampleGroupedIndexTotal() {
@@ -172,15 +179,9 @@ int SampleIndexForField(int field_index) {
     return SampleIndexForName(key);
 }
 
+// 第 48 轮：按 idx 找组的嵌套循环走匿名命名空间 GroupContainingIndex
 const SampleStructGroup* SampleStructGroupForField(int field_index) {
-    int idx = SampleIndexForField(field_index);
-    if (idx < 0) return nullptr;
-    for (int g = 0; g < kGroupCount; g++) {
-        for (int j = 0; j < kGroups[g].count; j++) {
-            if (kGroups[g].indices[j] == idx) return &kGroups[g];
-        }
-    }
-    return nullptr;
+    return GroupContainingIndex(SampleIndexForField(field_index));
 }
 
 const char* SampleStructGroupNameForField(int field_index) {

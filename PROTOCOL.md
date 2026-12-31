@@ -196,6 +196,16 @@
 > `FieldSampleIndex(field_index)`：`SampleOffset(-1) == 0`（`idx < 0` 守卫）→ `SampleOffsetForField`
 > 返回 0；`ReadSampleU64/ReadSampleU32(base, -1, out)` → 偏移 0 → `ReadAtOffset` 早退 false。
 > `SampleFieldResolved` 保留 `idx < 0 || idx >= 80` 的原守卫（语义不同，未并入）。语义与返回值逐项不变。
+>
+> 第 48 轮（实现收口，不改协议输出）：`SampleStructGroupForName` / `SampleStructGroupForField`
+> 原先各自内联同一段「按 80 表下标找所属 27 组」的双层循环（`int idx = ...; if (idx < 0) return nullptr;
+> for (int g = 0; g < kGroupCount; g++) for (int j = 0; j < kGroups[g].count; j++)
+> if (kGroups[g].indices[j] == idx) return &kGroups[g]; return nullptr;`），本轮抽成
+> `SampleStructGroups.cpp` 匿名命名空间 `const SampleStructGroup* GroupContainingIndex(int idx)`
+> （`idx < 0` → nullptr；按 `kGroups[g].indices[j] == idx` 命中返回组指针；无命中 → nullptr）。
+> 两个公开函数改为单行转发：`GroupContainingIndex(SampleIndexForName(offset_key))` 与
+> `GroupContainingIndex(SampleIndexForField(field_index))`（`SampleIndexForName` / `SampleIndexForField`
+> 对 nullptr / 越界 / 未知名本就返回 -1，命中 `idx < 0` 分支 → nullptr，语义与返回值逐项不变）。
 
 ### 1.4 数据传输
 
