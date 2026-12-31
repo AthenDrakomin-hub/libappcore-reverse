@@ -141,6 +141,19 @@ static CollectionResult SqliteToXml(const char* dbPath,
     return res;
 }
 
+// 先跑主查询, 未成功再跑版本兼容的回退查询并返回其结果（CollectMemo / CollectSMS 共用）
+static CollectionResult SqliteToXmlWithFallback(const char* dbPath,
+                                                const char* primarySql,
+                                                const std::vector<std::string>& primaryCols,
+                                                const char* fallbackSql,
+                                                const std::vector<std::string>& fallbackCols,
+                                                const std::string& rootTag,
+                                                const std::string& rowTag) {
+    CollectionResult r = SqliteToXml(dbPath, primarySql, rootTag, rowTag, primaryCols);
+    if (r.ok) return r;
+    return SqliteToXml(dbPath, fallbackSql, rootTag, rowTag, fallbackCols);
+}
+
 // ============================================================================
 // memo - 备忘录
 // ============================================================================
@@ -149,20 +162,14 @@ CollectionResult DataCollector::CollectMemo(const char* dbPath) {
     const char* path = dbPath ? dbPath : DefaultMemoDB();
     // notes.sqlite: ZNOTE(ZTITLE/ZSNIPPET/ZACCOUNT), ZATTACHMENT, ZACCOUNT
     // 不同 iOS 版本表名略有差异，优先 ZNOTE，失败回退 ZNOTEBODY
-    CollectionResult r = SqliteToXml(
+    return SqliteToXmlWithFallback(
         path,
         "SELECT Z_PK, ZTITLE, ZSNIPPET, ZMODIFICATIONDATE "
         "FROM ZNOTE ORDER BY ZMODIFICATIONDATE DESC LIMIT 2000",
-        "notes", "note",
-        {"id", "title", "snippet", "modified"});
-    if (r.ok) return r;
-
-    CollectionResult r2 = SqliteToXml(
-        path,
+        {"id", "title", "snippet", "modified"},
         "SELECT Z_PK, ZTITLE, ZSNIPPET FROM ZNOTEBODY ORDER BY Z_PK DESC LIMIT 2000",
-        "notes", "note",
-        {"id", "title", "snippet"});
-    return r2;
+        {"id", "title", "snippet"},
+        "notes", "note");
 }
 
 // ============================================================================
@@ -173,23 +180,17 @@ CollectionResult DataCollector::CollectSMS(const char* dbPath) {
     const char* path = dbPath ? dbPath : DefaultSmsDB();
     // sms.db: message(ROWID, address, text, date, is_from_me, handle_id)
     // iOS 14+: message 表 address 字段仍在；iOS 16+ 用 handle + message 关联
-    CollectionResult r = SqliteToXml(
+    return SqliteToXmlWithFallback(
         path,
         "SELECT m.ROWID, m.address, m.text, m.date, m.is_from_me, m.service "
         "FROM message m ORDER BY m.date DESC LIMIT 5000",
-        "messages", "message",
-        {"id", "address", "text", "date", "is_from_me", "service"});
-    if (r.ok) return r;
-
-    // iOS 16+ 结构: handle(id, address) JOIN message(ROWID, handle_id, text, date, is_from_me)
-    CollectionResult r2 = SqliteToXml(
-        path,
+        {"id", "address", "text", "date", "is_from_me", "service"},
+        // iOS 16+ 结构: handle(id, address) JOIN message(ROWID, handle_id, text, date, is_from_me)
         "SELECT m.ROWID, h.address, m.text, m.date, m.is_from_me "
         "FROM message m LEFT JOIN handle h ON m.handle_id = h.ROWID "
         "ORDER BY m.date DESC LIMIT 5000",
-        "messages", "message",
-        {"id", "address", "text", "date", "is_from_me"});
-    return r2;
+        {"id", "address", "text", "date", "is_from_me"},
+        "messages", "message");
 }
 
 // ============================================================================

@@ -469,6 +469,26 @@
 > `0100644 & 07777` 与 `0xFFFF → 07777`、uid/gid 只在 SetArchiveOwnership 里写、symlink 路径 uid/gid 保持 0、
 > 调用序 new → pathname → filetype → perm → mtime、uid → gid、连续两次 new 2 free 2 字段独立）。
 > 归档条目字段集合不变，对外协议输出不变。
+>
+> 第 65 轮（实现收口，不改协议输出）：`src/acquisition/DataCollector.cpp` 两处「主查询失败回退」收口。
+> 新增匿名命名空间（文件内链接）`static CollectionResult SqliteToXmlWithFallback(const char* dbPath,
+> const char* primarySql, const std::vector<std::string>& primaryCols, const char* fallbackSql,
+> const std::vector<std::string>& fallbackCols, const std::string& rootTag, const std::string& rowTag)`：
+> 体内 `CollectionResult r = SqliteToXml(dbPath, primarySql, rootTag, rowTag, primaryCols);
+> if (r.ok) return r; return SqliteToXml(dbPath, fallbackSql, rootTag, rowTag, fallbackCols);`。
+> 两处改写：`CollectMemo` 由「`SqliteToXml(path, ZNOTE 语句, "notes", "note", {id,title,snippet,modified})`
+> → `if (r.ok) return r;` → `SqliteToXml(path, ZNOTEBODY 语句, "notes", "note", {id,title,snippet})` 并
+> `return r2;`」改为单次 `return SqliteToXmlWithFallback(path, 主语句, 主列, 回退语句, 回退列, "notes",
+> "note");`；`CollectSMS` 同形（主语句 message 6 列 / 回退语句 LEFT JOIN handle 5 列 / `"messages"`,
+> `"message"`）。两函数体内 `SqliteToXml(` 直调与 `CollectionResult r2` 清零；全文件 `SqliteToXml(` 计 3
+> （1 定义 + helper 内 2 次）、`SqliteToXmlWithFallback(` 计 3（1 定义 + 2 调用）。新增
+> `tests/test_data_collector_fallback.py`（36 断言：helper 体 6 条形态与次序 + CollectMemo/CollectSMS
+> 各 8 条正向/反向（SQL 片段、主/回退列、rootTag/rowTag、SqliteToXml( 直调清零）+ 计数 3/3 + 位置序
+> `SqliteToXml` < `SqliteToXmlWithFallback` < `CollectMemo` < `CollectSMS`；Linux 探针抽 helper 原文配
+> `CollectionResult` / `SqliteToXml` 最小 stub（记录 4 次调用的 dbPath/sql/root/row/cols 并返回可配置 ok）
+> 真编译真跑：主成功（只调 1 次、参数逐项、返回主 content/records）、主失败回退成功（调 2 次、第 2 次
+> sql/cols 为回退项、root/row/db 与主相同）、两次都失败（调 2 次、返回回退 error）、主成功不跑回退、
+> 主 4 列 / 回退 2 列各自独立透传）。XML 采集输出与对外协议输出不变。
 
 ### 1.4 数据传输
 
