@@ -49,6 +49,8 @@ EXPECT_METHODS = [
     "UcredUID", "UcredRUID", "UcredSVUID", "UcredGID",
     "SetUcredUID", "SetUcredGID", "SetUcredRUID", "SetUcredSVUID", "UcredGroups", "SetUcredGroups",
     "UcredLabelSandbox", "UcredLabelAMFI",
+    # 第 26 轮：label setter 族（cr_label 两个 perpolicy 指针的写入口）
+    "SetLabelSandbox", "SetLabelAMFI",
     "TaskItkSpace", "TaskVMMap",
     "IpcPortKObject", "IpcPortRights", "IpcPortNSRequests",
     "VMMapHdr", "VMMapEntryLink",
@@ -109,7 +111,7 @@ def main():
     check(impl == set(EXPECT_METHODS),
           f".cpp 方法集合与期望不符: 多 {sorted(impl - set(EXPECT_METHODS))} / "
           f"少 {sorted(set(EXPECT_METHODS) - impl)}")
-    check(len(EXPECT_METHODS) == 45, f"成员数应为 45，脚本内是 {len(EXPECT_METHODS)}")
+    check(len(EXPECT_METHODS) == 47, f"成员数应为 47，脚本内是 {len(EXPECT_METHODS)}")
 
     # ---- 2. 19 个偏移访问器全部被消费 + UsableFieldCount 顺序对拍 ----
     for g in OFFSET_GETTERS:

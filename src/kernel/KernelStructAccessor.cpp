@@ -164,6 +164,17 @@ bool KernelStructAccessor::UcredLabelAMFI(uint64_t ucred, uint64_t* out) const {
     return ReadU64(ucred, off_->LabelAMFI(), out);
 }
 
+// 第 26 轮：cr_label 两个 perpolicy 指针的写入口（偏移 0 → WriteU64 早退，不写）
+bool KernelStructAccessor::SetLabelSandbox(uint64_t ucred, uint64_t label) const {
+    if (off_ == nullptr) return false;
+    return WriteU64(ucred, off_->LabelSandbox(), label);
+}
+
+bool KernelStructAccessor::SetLabelAMFI(uint64_t ucred, uint64_t label) const {
+    if (off_ == nullptr) return false;
+    return WriteU64(ucred, off_->LabelAMFI(), label);
+}
+
 // ---- task ----------------------------------------------------------------
 bool KernelStructAccessor::TaskItkSpace(uint64_t task, uint64_t* out) const {
     if (off_ == nullptr) return false;

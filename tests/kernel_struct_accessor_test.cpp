@@ -266,6 +266,27 @@ int main() {
             CHECK(!accNullOff.SetUcredRUID(UCRED, 1));   // off_ == nullptr → false
             CHECK(!accNullOff.SetUcredSVUID(UCRED, 1));
         }
+        // 第 26 轮：SetLabelSandbox / SetLabelAMFI（label setter 族补齐）
+        CHECK(acc.SetLabelSandbox(UCRED, 0));
+        CHECK(acc.SetLabelAMFI(UCRED, 0));
+        CHECK(acc.UcredLabelSandbox(UCRED, &v) && v == 0);
+        CHECK(acc.UcredLabelAMFI(UCRED, &v) && v == 0);
+        // 写非 0 值再读回（防退化：setter 不能忽略入参）
+        CHECK(acc.SetLabelSandbox(UCRED, 0x1234000000ULL));
+        CHECK(acc.SetLabelAMFI(UCRED, 0x5678000000ULL));
+        CHECK(acc.UcredLabelSandbox(UCRED, &v) && v == 0x1234000000ULL);
+        CHECK(acc.UcredLabelAMFI(UCRED, &v) && v == 0x5678000000ULL);
+        CHECK(!acc.SetLabelSandbox(0, 1));          // base == 0 → false，不写
+        CHECK(!acc.SetLabelAMFI(0, 1));
+        {
+            KernelStructAccessor accNullOff(nullptr, nullptr);
+            CHECK(!accNullOff.SetLabelSandbox(UCRED, 1));   // off_ == nullptr → false
+            CHECK(!accNullOff.SetLabelAMFI(UCRED, 1));
+        }
+        CHECK(acc.SetLabelSandbox(UCRED, 0xaa00));   // 还原（不影响后续断言）
+        CHECK(acc.SetLabelAMFI(UCRED, 0xbb00));
+        CHECK(acc.UcredLabelSandbox(UCRED, &v) && v == 0xaa00);
+        CHECK(acc.UcredLabelAMFI(UCRED, &v) && v == 0xbb00);
 
         CHECK(acc.TaskItkSpace(TASK, &v) && v == 0xcc00);
         CHECK(acc.TaskVMMap(TASK, &v) && v == 0xdd00);
@@ -383,6 +404,13 @@ int main() {
             int wbefore = km17.write_calls;
             CHECK(!acc17.SetUcredRUID(UCRED, 0));
             CHECK(!acc17.SetUcredSVUID(UCRED, 0));
+            CHECK(km17.write_calls == wbefore);
+        }
+        // 第 26 轮：占位表（label 两个 perpolicy 偏移 0）→ setter false 且零写请求
+        {
+            int wbefore = km17.write_calls;
+            CHECK(!acc17.SetLabelSandbox(UCRED, 0));
+            CHECK(!acc17.SetLabelAMFI(UCRED, 0));
             CHECK(km17.write_calls == wbefore);
         }
         {

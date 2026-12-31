@@ -57,6 +57,10 @@ public:
     // cr_label 的两个 perpolicy 偏移（LabelSandbox / LabelAMFI）
     bool UcredLabelSandbox(uint64_t ucred, uint64_t* out) const;
     bool UcredLabelAMFI(uint64_t ucred, uint64_t* out) const;
+    // 第 26 轮：cr_label 两个 perpolicy 指针的写入口（label setter 族补齐；
+    //   偏移 0 / base 0 → WriteU64 早退不写）
+    bool SetLabelSandbox(uint64_t ucred, uint64_t label) const;
+    bool SetLabelAMFI(uint64_t ucred, uint64_t label) const;
 
     // ---- task ----
     bool TaskItkSpace(uint64_t task, uint64_t* out) const;
