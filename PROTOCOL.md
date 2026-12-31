@@ -149,6 +149,22 @@
 > （`ucred == 0` → 0；读成功才覆盖对应槽，返回成功个数）与
 > `bool WriteUcredIdFields(const kernel::KernelStructAccessor& acc, uint64_t ucred, const uint32_t in[4])`
 > （`ucred == 0` → false；4 个 setter 全都尝试，全部成功才 true）。语义与返回值逐项不变。
+>
+> 第 44 轮（实现收口，不改协议输出）：`kernel::KernelStructAccessor` 的 18 个单字段读
+> （`ProcPid` / `ProcProcRO` / `ProcListNext` / `ProcROUcred` / `ProcROTask` / `UcredUID` / `UcredRUID` /
+> `UcredSVUID` / `UcredGID` / `UcredLabelSandbox` / `UcredLabelAMFI` / `TaskItkSpace` / `TaskVMMap` /
+> `IpcPortKObject` / `IpcPortRights` / `IpcPortNSRequests` / `VMMapHdr` / `VMMapEntryLink`）与 6 个单字段写
+> （`SetUcredUID` / `SetUcredGID` / `SetUcredRUID` / `SetUcredSVUID` / `SetLabelSandbox` / `SetLabelAMFI`）
+> 原先各自写 `if (off_ == nullptr) return false; return ReadU32(base, off_->X(), out);`（或 U64 / Write），
+> 本轮抽成匿名命名空间两个模板：
+> `template <typename T> bool ReadFieldAt(IKernelMemory* km, const IOffsetProvider* off, uint64_t base,
+> uint32_t (IOffsetProvider::*getter)() const, T* out)`、
+> `template <typename T> bool WriteFieldAt(IKernelMemory* km, const IOffsetProvider* off, uint64_t base,
+> uint32_t (IOffsetProvider::*getter)() const, T val)`（`off == nullptr || getter == nullptr` → false；
+> 偏移取 `(off->*getter)()` 后转发到第 41 轮的 `ReadAtOffset<T>` / `WriteAtOffset<T>`，偏移 0 / base 0
+> 的早退仍在模板内）。24 个成员函数改为单行转发（`&IOffsetProvider::X` 成员函数指针），
+> 数组型的 `UcredGroups` / `SetUcredGroups` 仍走 `ReadBytes` / `WriteBytes` 连续读写，未并入。
+> 语义与返回值逐项不变。
 
 ### 1.4 数据传输
 

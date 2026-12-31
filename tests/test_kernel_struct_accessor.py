@@ -229,6 +229,81 @@ def main():
     check("written < max_count" in bw, "WalkProcPids 缺 max_count 截断")
     check("i < max_walk" in bw, "WalkProcPids 缺 max_walk 上限")
 
+    # ---- 3b. 第 44 轮：单字段 getter/setter 收口到 ReadFieldAt / WriteFieldAt 模板 ----
+    rf = free_func_body(cpp, "ReadFieldAt")
+    check(rf != "", "找不到 ReadFieldAt 模板（第 44 轮）")
+    if rf:
+        check("off == nullptr || getter == nullptr" in rf,
+              "ReadFieldAt 缺 off/getter 空指针守卫（第 44 轮）")
+        check("ReadAtOffset<T>(km, base, (off->*getter)(), out)" in rf,
+              "ReadFieldAt 未转发到 ReadAtOffset<T>（第 44 轮）")
+    wf = free_func_body(cpp, "WriteFieldAt")
+    check(wf != "", "找不到 WriteFieldAt 模板（第 44 轮）")
+    if wf:
+        check("off == nullptr || getter == nullptr" in wf,
+              "WriteFieldAt 缺 off/getter 空指针守卫（第 44 轮）")
+        check("WriteAtOffset<T>(km, base, (off->*getter)(), val)" in wf,
+              "WriteFieldAt 未转发到 WriteAtOffset<T>（第 44 轮）")
+    # 签名（在函数体之外）：两个模板都吃 IOffsetProvider 的 const 成员函数指针
+    check(cpp.count("uint32_t (IOffsetProvider::*getter)() const") >= 2,
+          "ReadFieldAt/WriteFieldAt 签名缺 IOffsetProvider 成员函数指针参数（第 44 轮）")
+    check(cpp.count("template <typename T>\ninline bool ReadFieldAt(") >= 1 and
+          cpp.count("template <typename T>\ninline bool WriteFieldAt(") >= 1,
+          "ReadFieldAt/WriteFieldAt 缺 template <typename T> 声明（第 44 轮）")
+
+    # (成员函数名, 基址参数名, 类型, IOffsetProvider::getter 名)
+    FIELD_GETTERS = [
+        ("ProcPid",          "proc",    "uint32_t", "ProcPid"),
+        ("ProcProcRO",       "proc",    "uint64_t", "ProcProcRO"),
+        ("ProcListNext",     "proc",    "uint64_t", "ProcListNext"),
+        ("ProcROUcred",      "proc_ro", "uint64_t", "ProcROUcred"),
+        ("ProcROTask",       "proc_ro", "uint64_t", "ProcROTask"),
+        ("UcredUID",         "ucred",   "uint32_t", "UcredUID"),
+        ("UcredRUID",        "ucred",   "uint32_t", "UcredRUID"),
+        ("UcredSVUID",       "ucred",   "uint32_t", "UcredSVUID"),
+        ("UcredGID",         "ucred",   "uint32_t", "UcredGID"),
+        ("UcredLabelSandbox","ucred",   "uint64_t", "LabelSandbox"),
+        ("UcredLabelAMFI",   "ucred",   "uint64_t", "LabelAMFI"),
+        ("TaskItkSpace",     "task",    "uint64_t", "TaskItkSpace"),
+        ("TaskVMMap",        "task",    "uint64_t", "TaskVMMap"),
+        ("IpcPortKObject",   "port",    "uint64_t", "IpcPortKObject"),
+        ("IpcPortRights",    "port",    "uint64_t", "IpcPortRights"),
+        ("IpcPortNSRequests", "port",   "uint64_t", "IpcPortNSRequests"),
+        ("VMMapHdr",         "vm_map",  "uint64_t", "VMMapHdr"),
+        ("VMMapEntryLink",   "entry",   "uint64_t", "VMMapEntryLink"),
+    ]
+    check(len(FIELD_GETTERS) == 18, f"字段 getter 应为 18 个，脚本内是 {len(FIELD_GETTERS)}")
+    for fn, base, t, g in FIELD_GETTERS:
+        b = func_body(cpp, fn)
+        want = f"ReadFieldAt<{t}>(km_, off_, {base}, &IOffsetProvider::{g}, out)"
+        check(want in b, f"{fn} 未走 ReadFieldAt 转发（第 44 轮）: 期望 {want}")
+
+    # (setter 名, 基址参数名, 类型, 值参数名, getter 名)
+    FIELD_SETTERS = [
+        ("SetUcredUID",      "ucred", "uint32_t", "uid",   "UcredUID"),
+        ("SetUcredGID",      "ucred", "uint32_t", "gid",   "UcredGID"),
+        ("SetUcredRUID",     "ucred", "uint32_t", "ruid",  "UcredRUID"),
+        ("SetUcredSVUID",    "ucred", "uint32_t", "svuid", "UcredSVUID"),
+        ("SetLabelSandbox",  "ucred", "uint64_t", "label", "LabelSandbox"),
+        ("SetLabelAMFI",     "ucred", "uint64_t", "label", "LabelAMFI"),
+    ]
+    check(len(FIELD_SETTERS) == 6, f"字段 setter 应为 6 个，脚本内是 {len(FIELD_SETTERS)}")
+    for fn, base, t, val, g in FIELD_SETTERS:
+        b = func_body(cpp, fn)
+        want = f"WriteFieldAt<{t}>(km_, off_, {base}, &IOffsetProvider::{g}, {val})"
+        check(want in b, f"{fn} 未走 WriteFieldAt 转发（第 44 轮）: 期望 {want}")
+
+    # 反向：24 个转发体里不得再出现手写的 off_->（偏移取用已交给 getter 指针）
+    hand = [fn for fn, *_ in FIELD_GETTERS if "off_->" in func_body(cpp, fn)]
+    check(not hand, f"这些 getter 仍是手写 off_-> 取偏移: {hand}")
+    hand = [fn for fn, *_ in FIELD_SETTERS if "off_->" in func_body(cpp, fn)]
+    check(not hand, f"这些 setter 仍是手写 off_-> 取偏移: {hand}")
+    # 数组型 UcredGroups / SetUcredGroups 仍走 ReadBytes / WriteBytes（不走单字段模板）
+    check("ReadBytes(km_, ucred + off" in func_body(cpp, "UcredGroups"),
+          "UcredGroups 应仍走 ReadBytes 连续读（第 44 轮）")
+    check("WriteBytes(km_, ucred + off" in func_body(cpp, "SetUcredGroups"),
+          "SetUcredGroups 应仍走 WriteBytes 连续写（第 44 轮）")
+
     # ---- 4. 组合链路 ----
     bu = func_body(cpp, "UcredOfProc")
     check("ProcProcRO(proc, &proc_ro)" in bu and "ProcROUcred(proc_ro, &ucred)" in bu,

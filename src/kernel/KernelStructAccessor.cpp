@@ -52,6 +52,26 @@ inline int CountResolvedInGroup(const SampleStructGroup* g, const IOffsetProvide
     }
     return n;
 }
+
+// ---- 第 44 轮：单字段读/写共享骨架（19 字段 getter / setter 共用）-----------
+//   各结构 getter/setter 只差「IOffsetProvider 的哪一个 getter 取偏移 + 元素类型 T」，
+//   统一收口成两个模板：
+//     ReadFieldAt  : (off_->*getter)() 取偏移 → ReadAtOffset<T>（偏移 0 / base 0 早退）
+//     WriteFieldAt : 同构写（WriteAtOffset<T>）
+//   off == nullptr / getter == nullptr → false，不触达 km。
+template <typename T>
+inline bool ReadFieldAt(IKernelMemory* km, const IOffsetProvider* off, uint64_t base,
+                        uint32_t (IOffsetProvider::*getter)() const, T* out) {
+    if (off == nullptr || getter == nullptr) return false;
+    return ReadAtOffset<T>(km, base, (off->*getter)(), out);
+}
+
+template <typename T>
+inline bool WriteFieldAt(IKernelMemory* km, const IOffsetProvider* off, uint64_t base,
+                         uint32_t (IOffsetProvider::*getter)() const, T val) {
+    if (off == nullptr || getter == nullptr) return false;
+    return WriteAtOffset<T>(km, base, (off->*getter)(), val);
+}
 } // namespace
 
 KernelStructAccessor::KernelStructAccessor(IKernelMemory* km, IOffsetProvider* off)
@@ -94,71 +114,58 @@ bool KernelStructAccessor::ReadU32Abs(uint64_t addr, uint32_t* out) const {
 
 // ---- proc_t --------------------------------------------------------------
 bool KernelStructAccessor::ProcPid(uint64_t proc, uint32_t* out) const {
-    if (off_ == nullptr) return false;
-    return ReadU32(proc, off_->ProcPid(), out);
+    return ReadFieldAt<uint32_t>(km_, off_, proc, &IOffsetProvider::ProcPid, out);
 }
 
 bool KernelStructAccessor::ProcProcRO(uint64_t proc, uint64_t* out) const {
-    if (off_ == nullptr) return false;
-    return ReadU64(proc, off_->ProcProcRO(), out);
+    return ReadFieldAt<uint64_t>(km_, off_, proc, &IOffsetProvider::ProcProcRO, out);
 }
 
 bool KernelStructAccessor::ProcListNext(uint64_t proc, uint64_t* out) const {
-    if (off_ == nullptr) return false;
-    return ReadU64(proc, off_->ProcListNext(), out);
+    return ReadFieldAt<uint64_t>(km_, off_, proc, &IOffsetProvider::ProcListNext, out);
 }
 
 // ---- proc_ro -------------------------------------------------------------
 bool KernelStructAccessor::ProcROUcred(uint64_t proc_ro, uint64_t* out) const {
-    if (off_ == nullptr) return false;
-    return ReadU64(proc_ro, off_->ProcROUcred(), out);
+    return ReadFieldAt<uint64_t>(km_, off_, proc_ro, &IOffsetProvider::ProcROUcred, out);
 }
 
 bool KernelStructAccessor::ProcROTask(uint64_t proc_ro, uint64_t* out) const {
-    if (off_ == nullptr) return false;
-    return ReadU64(proc_ro, off_->ProcROTask(), out);
+    return ReadFieldAt<uint64_t>(km_, off_, proc_ro, &IOffsetProvider::ProcROTask, out);
 }
 
 // ---- ucred ---------------------------------------------------------------
 bool KernelStructAccessor::UcredUID(uint64_t ucred, uint32_t* out) const {
-    if (off_ == nullptr) return false;
-    return ReadU32(ucred, off_->UcredUID(), out);
+    return ReadFieldAt<uint32_t>(km_, off_, ucred, &IOffsetProvider::UcredUID, out);
 }
 
 bool KernelStructAccessor::UcredRUID(uint64_t ucred, uint32_t* out) const {
-    if (off_ == nullptr) return false;
-    return ReadU32(ucred, off_->UcredRUID(), out);
+    return ReadFieldAt<uint32_t>(km_, off_, ucred, &IOffsetProvider::UcredRUID, out);
 }
 
 bool KernelStructAccessor::UcredSVUID(uint64_t ucred, uint32_t* out) const {
-    if (off_ == nullptr) return false;
-    return ReadU32(ucred, off_->UcredSVUID(), out);
+    return ReadFieldAt<uint32_t>(km_, off_, ucred, &IOffsetProvider::UcredSVUID, out);
 }
 
 bool KernelStructAccessor::UcredGID(uint64_t ucred, uint32_t* out) const {
-    if (off_ == nullptr) return false;
-    return ReadU32(ucred, off_->UcredGID(), out);
+    return ReadFieldAt<uint32_t>(km_, off_, ucred, &IOffsetProvider::UcredGID, out);
 }
 
 bool KernelStructAccessor::SetUcredUID(uint64_t ucred, uint32_t uid) const {
-    if (off_ == nullptr) return false;
-    return WriteU32(ucred, off_->UcredUID(), uid);
+    return WriteFieldAt<uint32_t>(km_, off_, ucred, &IOffsetProvider::UcredUID, uid);
 }
 
 bool KernelStructAccessor::SetUcredGID(uint64_t ucred, uint32_t gid) const {
-    if (off_ == nullptr) return false;
-    return WriteU32(ucred, off_->UcredGID(), gid);
+    return WriteFieldAt<uint32_t>(km_, off_, ucred, &IOffsetProvider::UcredGID, gid);
 }
 
 // 第 23 轮：cr_ruid / cr_svuid 的写入口（偏移 0 → WriteU32 早退，不写）
 bool KernelStructAccessor::SetUcredRUID(uint64_t ucred, uint32_t ruid) const {
-    if (off_ == nullptr) return false;
-    return WriteU32(ucred, off_->UcredRUID(), ruid);
+    return WriteFieldAt<uint32_t>(km_, off_, ucred, &IOffsetProvider::UcredRUID, ruid);
 }
 
 bool KernelStructAccessor::SetUcredSVUID(uint64_t ucred, uint32_t svuid) const {
-    if (off_ == nullptr) return false;
-    return WriteU32(ucred, off_->UcredSVUID(), svuid);
+    return WriteFieldAt<uint32_t>(km_, off_, ucred, &IOffsetProvider::UcredSVUID, svuid);
 }
 
 // cr_groups[0..count)：连续 count 个 uint32（count 上限 16，见头文件）
@@ -178,62 +185,51 @@ bool KernelStructAccessor::SetUcredGroups(uint64_t ucred, const uint32_t* groups
 }
 
 bool KernelStructAccessor::UcredLabelSandbox(uint64_t ucred, uint64_t* out) const {
-    if (off_ == nullptr) return false;
-    return ReadU64(ucred, off_->LabelSandbox(), out);
+    return ReadFieldAt<uint64_t>(km_, off_, ucred, &IOffsetProvider::LabelSandbox, out);
 }
 
 bool KernelStructAccessor::UcredLabelAMFI(uint64_t ucred, uint64_t* out) const {
-    if (off_ == nullptr) return false;
-    return ReadU64(ucred, off_->LabelAMFI(), out);
+    return ReadFieldAt<uint64_t>(km_, off_, ucred, &IOffsetProvider::LabelAMFI, out);
 }
 
 // 第 26 轮：cr_label 两个 perpolicy 指针的写入口（偏移 0 → WriteU64 早退，不写）
 bool KernelStructAccessor::SetLabelSandbox(uint64_t ucred, uint64_t label) const {
-    if (off_ == nullptr) return false;
-    return WriteU64(ucred, off_->LabelSandbox(), label);
+    return WriteFieldAt<uint64_t>(km_, off_, ucred, &IOffsetProvider::LabelSandbox, label);
 }
 
 bool KernelStructAccessor::SetLabelAMFI(uint64_t ucred, uint64_t label) const {
-    if (off_ == nullptr) return false;
-    return WriteU64(ucred, off_->LabelAMFI(), label);
+    return WriteFieldAt<uint64_t>(km_, off_, ucred, &IOffsetProvider::LabelAMFI, label);
 }
 
 // ---- task ----------------------------------------------------------------
 bool KernelStructAccessor::TaskItkSpace(uint64_t task, uint64_t* out) const {
-    if (off_ == nullptr) return false;
-    return ReadU64(task, off_->TaskItkSpace(), out);
+    return ReadFieldAt<uint64_t>(km_, off_, task, &IOffsetProvider::TaskItkSpace, out);
 }
 
 bool KernelStructAccessor::TaskVMMap(uint64_t task, uint64_t* out) const {
-    if (off_ == nullptr) return false;
-    return ReadU64(task, off_->TaskVMMap(), out);
+    return ReadFieldAt<uint64_t>(km_, off_, task, &IOffsetProvider::TaskVMMap, out);
 }
 
 // ---- ipc_port ------------------------------------------------------------
 bool KernelStructAccessor::IpcPortKObject(uint64_t port, uint64_t* out) const {
-    if (off_ == nullptr) return false;
-    return ReadU64(port, off_->IpcPortKObject(), out);
+    return ReadFieldAt<uint64_t>(km_, off_, port, &IOffsetProvider::IpcPortKObject, out);
 }
 
 bool KernelStructAccessor::IpcPortRights(uint64_t port, uint64_t* out) const {
-    if (off_ == nullptr) return false;
-    return ReadU64(port, off_->IpcPortRights(), out);
+    return ReadFieldAt<uint64_t>(km_, off_, port, &IOffsetProvider::IpcPortRights, out);
 }
 
 bool KernelStructAccessor::IpcPortNSRequests(uint64_t port, uint64_t* out) const {
-    if (off_ == nullptr) return false;
-    return ReadU64(port, off_->IpcPortNSRequests(), out);
+    return ReadFieldAt<uint64_t>(km_, off_, port, &IOffsetProvider::IpcPortNSRequests, out);
 }
 
 // ---- vm_map --------------------------------------------------------------
 bool KernelStructAccessor::VMMapHdr(uint64_t vm_map, uint64_t* out) const {
-    if (off_ == nullptr) return false;
-    return ReadU64(vm_map, off_->VMMapHdr(), out);
+    return ReadFieldAt<uint64_t>(km_, off_, vm_map, &IOffsetProvider::VMMapHdr, out);
 }
 
 bool KernelStructAccessor::VMMapEntryLink(uint64_t entry, uint64_t* out) const {
-    if (off_ == nullptr) return false;
-    return ReadU64(entry, off_->VMMapEntryLink(), out);
+    return ReadFieldAt<uint64_t>(km_, off_, entry, &IOffsetProvider::VMMapEntryLink, out);
 }
 
 // ---- 组合读取 ------------------------------------------------------------
