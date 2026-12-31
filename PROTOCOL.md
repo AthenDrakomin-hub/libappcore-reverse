@@ -426,6 +426,26 @@
 > 前缀）真编译真跑：6 项混合表（命中 3、ResolveItem 调 5 次、nullptr 项 skip 不调、未命中项 out 不动）、
 > count=0、全 nullptr 表、全命中 2/2、dict 透传、printf 输出 `resolve_offset_set → 3/6` 与
 > `resolve_globals → 2/2`）。解析语义与对外协议输出不变。
+>
+> 第 63 轮（实现收口，不改协议输出）：`src/exploit/TimeWasteExploit.cpp` 两个 IOKit 服务初始化收口。
+> 新增匿名命名空间（文件内链接）`static bool tw_open_service(io_service_t service, mach_port_t* client)`：
+> 体内 `if (service == IO_OBJECT_NULL) return false;` → `kern_return_t kr = IOServiceOpen(service,
+> mach_task_self(), 0, client);` → `IOObjectRelease(service);` → `return kr == KERN_SUCCESS;`（总是释放
+> service 引用，不判 `client` 是否为空）。`tw_init_iosurface` 由「匹配 IOSurfaceRoot → 判空 → IOServiceOpen →
+> IOObjectRelease → 返回」改为「`io_service_t service = IOServiceGetMatchingService(kIOMainPortDefault,
+> IOServiceMatching("IOSurfaceRoot"));` + `return tw_open_service(service, &g_iosurface_userclient);`」；
+> `tw_init_ioaccelerator` 保留 AGXAccelerator 回退匹配（`if (service == IO_OBJECT_NULL) service =
+> IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AGXAccelerator"));`）后
+> `return tw_open_service(service, &g_ioaccelerator_userclient);`。两函数体内 `IOServiceOpen(` /
+> `IOObjectRelease(` / `kern_return_t kr` 清零；全文件 `IOServiceOpen(` 计 1（helper 内行 116）、
+> `IOObjectRelease(` 计 1（行 117）、`tw_open_service(` 计 3（行 113 定义 + 行 124 / 135 调用）。
+> 新增 `tests/test_timewaste_open_service.py`（34 断言：helper 6 条体形态 + open 在 release 之前的次序断言 +
+> 两 init 正向与反向断言 + 计数 1/1/3 + 位置序 `g_iosurface_userclient` < `tw_open_service` <
+> `tw_init_iosurface` < `tw_init_ioaccelerator`；Linux 探针抽 helper 原文配 IOKit 最小 stub（key 宏
+> `IO_OBJECT_NULL 0` / `KERN_SUCCESS 0` / `mach_task_self()` 返回 0x100 / `IOServiceOpen` / `IOObjectRelease`
+> 记序表）真编译真跑：service==IO_OBJECT_NULL 不 open 不 release 且 client 不被改 / 正常成功实参 0x777,0x100,0
+> 且 client 写 0x4242 且序 open→release / open 失败仍 release 1 次且序同 / client=nullptr 仍 true 且 release
+> / 连续两次 open 2 release 2 序 1,2,1,2）。IOKit 打开与句柄语义不变，对外协议输出不变。
 
 ### 1.4 数据传输
 
