@@ -234,6 +234,23 @@ static bool ParseFixedBlobLayout(const uint8_t* data, size_t len, BlobFixedLayou
     return true;
 }
 
+// 第 81 轮：DecryptBlobV5Plus 里两处逐字同形的 7 行字段拷贝
+// （fixed.keyclass / wrapped_key / wrapped_len / iv / tag / ciphertext / ciphertext_len
+//   → 同名局部变量）→ AssignFixedBlobFields(fixed, ...)。语义逐项不变（逐字段直拷）。
+static void AssignFixedBlobFields(const BlobFixedLayout& fixed,
+                                  uint32_t& keyclass,
+                                  const uint8_t*& wrapped_key, size_t& wrapped_len,
+                                  const uint8_t*& iv, const uint8_t*& tag,
+                                  const uint8_t*& ciphertext, size_t& ciphertext_len) {
+    keyclass = fixed.keyclass;
+    wrapped_key = fixed.wrapped_key;
+    wrapped_len = fixed.wrapped_len;
+    iv = fixed.iv;
+    tag = fixed.tag;
+    ciphertext = fixed.ciphertext;
+    ciphertext_len = fixed.ciphertext_len;
+}
+
 static bool aes_key_unwrap(const uint8_t* kek, size_t kek_len,
                            const uint8_t* wrapped, size_t wrapped_len,
                            uint8_t* unwrapped, size_t* unwrapped_len) {
@@ -631,13 +648,8 @@ std::string KeychainServer::DecryptBlobV5Plus(const uint8_t* data, size_t len, u
             // bplist 解析失败, 回退到固定布局
             BlobFixedLayout fixed;
             if (ParseFixedBlobLayout(data, len, &fixed)) {
-                keyclass = fixed.keyclass;
-                wrapped_key = fixed.wrapped_key;
-                wrapped_len = fixed.wrapped_len;
-                iv = fixed.iv;
-                tag = fixed.tag;
-                ciphertext = fixed.ciphertext;
-                ciphertext_len = fixed.ciphertext_len;
+                AssignFixedBlobFields(fixed, keyclass, wrapped_key, wrapped_len,
+                                      iv, tag, ciphertext, ciphertext_len);
             }
         }
         if (!wrapped_key || ciphertext_len == 0) return "";
@@ -645,13 +657,8 @@ std::string KeychainServer::DecryptBlobV5Plus(const uint8_t* data, size_t len, u
         // 版本 5/6: 固定布局
         BlobFixedLayout fixed;
         if (!ParseFixedBlobLayout(data, len, &fixed)) return "";
-        keyclass = fixed.keyclass;
-        wrapped_key = fixed.wrapped_key;
-        wrapped_len = fixed.wrapped_len;
-        iv = fixed.iv;
-        tag = fixed.tag;
-        ciphertext = fixed.ciphertext;
-        ciphertext_len = fixed.ciphertext_len;
+        AssignFixedBlobFields(fixed, keyclass, wrapped_key, wrapped_len,
+                              iv, tag, ciphertext, ciphertext_len);
     }
 
     if (ciphertext_len == 0 || keyclass == 0 || keyclass > 6) return "";
