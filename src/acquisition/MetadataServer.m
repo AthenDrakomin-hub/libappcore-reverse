@@ -10,6 +10,16 @@
 #import <netinet/in.h>
 #import <arpa/inet.h>
 
+// 第 95 轮：GetSerialNumber / GetUDID 相同的 identifierForVendor 返回体收口。
+static NSString* MetaDeviceVendorUUID(void) {
+    return [[[UIDevice currentDevice] identifierForVendor] UUIDString];
+}
+
+// 第 95 轮：collectThumbnails: 的图片扩展名判定收口（jpg / jpeg / png / heic）。
+static BOOL MetaIsImageExt(NSString* ext) {
+    return [@[@"jpg", @"jpeg", @"png", @"heic"] containsObject:ext];
+}
+
 @implementation IOSDeviceInfo
 
 + (NSString*)GetDeviceName {
@@ -29,13 +39,13 @@
 + (NSString*)GetSerialNumber {
     // 通过 IOKit 获取序列号 (需要特殊权限)
     // 简化: 返回设备 identifierForVendor
-    return [[[UIDevice currentDevice] identifierForVendor] UUIDString];
+    return MetaDeviceVendorUUID();
 }
 
 + (NSString*)GetUDID {
     // 真实 UDID 需要特殊 entitlements
     // 简化: 返回 identifierForVendor
-    return [[[UIDevice currentDevice] identifierForVendor] UUIDString];
+    return MetaDeviceVendorUUID();
 }
 
 + (BOOL)IsLockscreenOn {
@@ -159,8 +169,7 @@
     NSArray* files = [fm contentsOfDirectoryAtPath:directory error:nil];
     for (NSString* file in files) {
         NSString* ext = [[file pathExtension] lowercaseString];
-        if ([ext isEqualToString:@"jpg"] || [ext isEqualToString:@"jpeg"] ||
-            [ext isEqualToString:@"png"] || [ext isEqualToString:@"heic"]) {
+        if (MetaIsImageExt(ext)) {
             [thumbs addObject:[directory stringByAppendingPathComponent:file]];
         }
     }
