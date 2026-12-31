@@ -20,6 +20,7 @@
 //   6. KeyUnwrap 解包 per-row key
 //   7. AES-256-GCM 解密数据 (CCCryptorGCM)
 #include "keychain/AgentKeyUnwrapper.h"
+#include "kernel/VersionSupport.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

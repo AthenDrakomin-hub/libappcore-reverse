@@ -27,6 +27,19 @@ public:
     void RestoreUcred(kernel::IKernelMemory* km, uint64_t ucred,
                       kernel::IOffsetProvider* offsets);
 
+    // iOS 17/18 行为分支（样本 libuiopsersvc）:
+    //   :2204 "Phase-2: securityd fopen copy FIRST (iOS 17+ securityd-first, skip RO2/setuid)"
+    //   :2186 "Cred snapshot (no setuid on iOS 17+): %s"
+    //   :2206 "Phase-2: iOS18 minimal helper-only (no in-process CopyKeychain)"
+    // 返回:
+    //   "legacy"                     iOS 15/16 及以下
+    //   "securityd-first"            iOS 17
+    //   "ios18-minimal-helper-only"  iOS 18 / 26
+    static const char* PreferredPathForVersion(const char* ios_version);
+
+    // 当前设备适用的路径（CurrentVersionString() → BehaviorForVersion）
+    static const char* PreferredPathForCurrentDevice();
+
 private:
     // 修改 UID/GID 为 0
     void PatchUID(kernel::IKernelMemory* km, uint64_t ucred, kernel::IOffsetProvider* off);

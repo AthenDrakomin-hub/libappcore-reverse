@@ -327,7 +327,10 @@ IOSBehavior BehaviorForVersion(const char* version) {
     if (v.major <= 0) return b;
     if (v.major < 15) return b;                        // 12-14 走老路径（无 xpf 延迟）
     if (v.major >= 15) b.xpf_defer_hardcoded = true;   // :1435 iOS 15: deferring hardcoded offsets
-    if (v.major < 17) return b;                        // 15 / 16：其余位全 false
+    if (v.major < 17) {                                // 15 / 16：老路径仍允许 setuid
+        b.allows_setuid = true;                        // :2186 只在 iOS 17+ 才禁 setuid
+        return b;
+    }
 
     b.securityd_required = true;                       // 17+ 要 securityd 辅助
     b.securityd_first = true;                          // :2204 iOS 17+ securityd-first

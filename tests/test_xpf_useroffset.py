@@ -85,7 +85,7 @@ def main():
         # 逐行：kXpfXxx 注释 + 值（nullptr 或 "name"）
         entries = re.findall(r"(\w+)\s*,?\s*//\s*(kXpf\w+)|(nullptr|\"[^\"]+\"),\s*//\s*(kXpf\w+)", body)
         # 数一数注释里的字段全名，确认 19 项齐全且顺序 == enum
-        enum_part = xpf_h.split("enum XpfOffsetField")[1]
+        enum_part = xpf_h.split("enum XpfOffsetField")[1].split("enum XpfGlobalField")[0]
         enum_order = re.findall(r"kXpf(\w+)\s*(?:=\s*\d+)?\s*,", enum_part)
         enum_order = [e for e in enum_order if e != "FieldCount"]
         names_in_cpp = re.findall(r"//\s*(kXpf\w+)", body)

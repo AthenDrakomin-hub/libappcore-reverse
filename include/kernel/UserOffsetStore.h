@@ -38,6 +38,40 @@ public:
     //   顺序与 XpfPatchfinder::XpfOffsetField 一致
     static const char* const* OffsetNames(int* count);
 
+    // ---- 裸键读写（不带 lara.offset. 前缀，直接给完整键名）------------------
+    // 样本 libuiopsersvc 的 7 个 lara.* 全局键（:1301-1308）：
+    //   lara.kernprocoff / lara.allprocoff / lara.rootvnodeoff / lara.kernelcache_path
+    //   lara.kernproc_size / lara.mac_proc_enforce_off / lara.t1sz_boot
+    static bool LoadRaw(const char* full_key, uint64_t* out, uint64_t fallback);
+    static bool SaveRaw(const char* full_key, uint64_t value);
+    static bool RemoveRaw(const char* full_key);
+
+    // ---- lara.* 全局键（:1301-1308）------------------------------------------
+    // 数值型 6 项（lara.kernelcache_path 是字符串路径，不进数值结构）
+    struct LaraGlobals {
+        uint64_t kernprocoff = 0;           // lara.kernprocoff
+        uint64_t allprocoff = 0;            // lara.allprocoff
+        uint64_t rootvnodeoff = 0;          // lara.rootvnodeoff
+        uint64_t kernproc_size = 0;         // lara.kernproc_size
+        uint64_t mac_proc_enforce_off = 0;  // lara.mac_proc_enforce_off
+        uint64_t t1sz_boot = 0;             // lara.t1sz_boot
+        bool has_kernprocoff = false;
+        bool has_allprocoff = false;
+        bool has_rootvnodeoff = false;
+        bool has_kernproc_size = false;
+        bool has_mac_proc_enforce_off = false;
+        bool has_t1sz_boot = false;
+    };
+
+    // 6 个 lara.* 数值键名（顺序与 LaraGlobals 的 6 个数值字段一致）
+    static const char* const* LaraGlobalNames(int* count);
+
+    // 读取全部 6 个 lara.* 数值键，返回命中个数（out 的 has_* 逐项标出）
+    static int LoadLaraGlobals(LaraGlobals* out);
+
+    // 写入全部「has_* 为 true」的键，返回写入个数
+    static int SaveLaraGlobals(const LaraGlobals& in);
+
     // ---- 非 Darwin 平台的落地实现（供 Linux 单测用）----
     // 设为 nullptr 关闭文件存储（默认）；Darwin 上走 CFPreferences（NSUserDefaults）
     static void SetFilePathForTesting(const char* path);

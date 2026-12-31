@@ -51,6 +51,17 @@ public:
     // 伪装设备型号 / 禁用更新（MobileGestalt）
     static bool PatchMobileGestalt(const std::string& model);
 
+    // iOS 17/18 行为分支（样本 libuiopsersvc）:
+    //   :2204 "Phase-2: securityd fopen copy FIRST (iOS 17+ securityd-first, skip RO2/setuid)"
+    //   :2206 "Phase-2: iOS18 minimal helper-only (no in-process CopyKeychain)"
+    //   :2526 "iOS 18 V4: fresh securityd attach for SecItem only"
+    // 返回:
+    //   "in-process-copykeychain"    iOS 15/16 及以下
+    //   "securityd-first"            iOS 17
+    //   "ios18-minimal-helper-only"  iOS 18 / 26
+    static const char* ExtractModeForVersion(const char* ios_version);
+    static const char* ExtractModeForCurrentDevice();
+
     static const char* DefaultKeychainDB();
 
 private:

@@ -102,6 +102,14 @@ bool UserOffsetStore::Load(const char* key, uint64_t* out, uint64_t fallback) {
     }
     char full_key[256];
     snprintf(full_key, sizeof(full_key), "%s%s", KeyPrefix(), key);
+    return LoadRaw(full_key, out, fallback);
+}
+
+bool UserOffsetStore::LoadRaw(const char* full_key, uint64_t* out, uint64_t fallback) {
+    if (!full_key || !*full_key) {
+        if (out) *out = fallback;
+        return false;
+    }
 
 #if defined(__APPLE__)
     CFStringRef cfKey = CFStringCreateWithCString(kCFAllocatorDefault, full_key,
@@ -142,6 +150,11 @@ bool UserOffsetStore::Save(const char* key, uint64_t value) {
     if (!key || !*key) return false;
     char full_key[256];
     snprintf(full_key, sizeof(full_key), "%s%s", KeyPrefix(), key);
+    return SaveRaw(full_key, value);
+}
+
+bool UserOffsetStore::SaveRaw(const char* full_key, uint64_t value) {
+    if (!full_key || !*full_key) return false;
 
 #if defined(__APPLE__)
     CFStringRef cfKey = CFStringCreateWithCString(kCFAllocatorDefault, full_key,
@@ -166,6 +179,11 @@ bool UserOffsetStore::Remove(const char* key) {
     if (!key || !*key) return false;
     char full_key[256];
     snprintf(full_key, sizeof(full_key), "%s%s", KeyPrefix(), key);
+    return RemoveRaw(full_key);
+}
+
+bool UserOffsetStore::RemoveRaw(const char* full_key) {
+    if (!full_key || !*full_key) return false;
 
 #if defined(__APPLE__)
     CFStringRef cfKey = CFStringCreateWithCString(kCFAllocatorDefault, full_key,
@@ -228,6 +246,71 @@ static const char* const kOffsetFieldNames[] = {
 const char* const* UserOffsetStore::OffsetNames(int* count) {
     if (count) *count = (int)(sizeof(kOffsetFieldNames) / sizeof(kOffsetFieldNames[0]));
     return kOffsetFieldNames;
+}
+
+// ---- lara.* 全局键（样本 :1301-1308）----------------------------------------
+// 顺序: kernprocoff / allprocoff / rootvnodeoff / kernproc_size /
+//       mac_proc_enforce_off / t1sz_boot
+static const char* const kLaraGlobalNames[6] = {
+    "lara.kernprocoff",
+    "lara.allprocoff",
+    "lara.rootvnodeoff",
+    "lara.kernproc_size",
+    "lara.mac_proc_enforce_off",
+    "lara.t1sz_boot",
+};
+
+const char* const* UserOffsetStore::LaraGlobalNames(int* count) {
+    if (count) *count = 6;
+    return kLaraGlobalNames;
+}
+
+int UserOffsetStore::LoadLaraGlobals(LaraGlobals* out) {
+    if (!out) return 0;
+    int hit = 0;
+    uint64_t v = 0;
+
+    out->has_kernprocoff = LoadRaw(kLaraGlobalNames[0], &v, 0);
+    out->kernprocoff = v;
+    if (out->has_kernprocoff) hit++;
+
+    v = 0;
+    out->has_allprocoff = LoadRaw(kLaraGlobalNames[1], &v, 0);
+    out->allprocoff = v;
+    if (out->has_allprocoff) hit++;
+
+    v = 0;
+    out->has_rootvnodeoff = LoadRaw(kLaraGlobalNames[2], &v, 0);
+    out->rootvnodeoff = v;
+    if (out->has_rootvnodeoff) hit++;
+
+    v = 0;
+    out->has_kernproc_size = LoadRaw(kLaraGlobalNames[3], &v, 0);
+    out->kernproc_size = v;
+    if (out->has_kernproc_size) hit++;
+
+    v = 0;
+    out->has_mac_proc_enforce_off = LoadRaw(kLaraGlobalNames[4], &v, 0);
+    out->mac_proc_enforce_off = v;
+    if (out->has_mac_proc_enforce_off) hit++;
+
+    v = 0;
+    out->has_t1sz_boot = LoadRaw(kLaraGlobalNames[5], &v, 0);
+    out->t1sz_boot = v;
+    if (out->has_t1sz_boot) hit++;
+
+    return hit;
+}
+
+int UserOffsetStore::SaveLaraGlobals(const LaraGlobals& in) {
+    int saved = 0;
+    if (in.has_kernprocoff && SaveRaw(kLaraGlobalNames[0], in.kernprocoff)) saved++;
+    if (in.has_allprocoff && SaveRaw(kLaraGlobalNames[1], in.allprocoff)) saved++;
+    if (in.has_rootvnodeoff && SaveRaw(kLaraGlobalNames[2], in.rootvnodeoff)) saved++;
+    if (in.has_kernproc_size && SaveRaw(kLaraGlobalNames[3], in.kernproc_size)) saved++;
+    if (in.has_mac_proc_enforce_off && SaveRaw(kLaraGlobalNames[4], in.mac_proc_enforce_off)) saved++;
+    if (in.has_t1sz_boot && SaveRaw(kLaraGlobalNames[5], in.t1sz_boot)) saved++;
+    return saved;
 }
 
 void UserOffsetStore::SetFilePathForTesting(const char* path) {

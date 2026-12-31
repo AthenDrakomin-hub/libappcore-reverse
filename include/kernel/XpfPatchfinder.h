@@ -50,6 +50,11 @@ public:
     // 返回成功项数
     int ResolveOffsetSet(void* dict, uint64_t* out_values, bool* out_ok);
 
+    // 把 libxpf 字典里 14 个全局符号 / 结构尺寸项解析出来（见 XpfGlobalField）
+    //   对应样本 lara.* 里能用 xpf 直接得到的量（allproc / kernproc / rootvnode /
+    //   pointer_mask / t1sz_boot / proc.struct_size / vm_map.pmap / thread.*）
+    int ResolveGlobals(void* dict, uint64_t* out_values, bool* out_ok);
+
     // _xpf_get_error() —— 最近错误（样本里是 const char* / CFString 指针，返回 UTF8 视图）
     const char* LastError() const;
 
@@ -62,6 +67,9 @@ public:
 
     // xpf 字典的 4 类前缀（kernelSymbol/kernelStruct/kernelConstant/kernelGadget）
     static const char* const* ItemPrefixes(int* count);
+
+    // 14 个全局符号 / 结构尺寸项名（与 XpfGlobalField 同序）
+    static const char* const* GlobalItemNames(int* count);
 
 private:
     XpfPatchfinder() = default;
@@ -105,6 +113,25 @@ enum XpfOffsetField {
     kXpfVMMapHdr,
     kXpfVMMapEntryLink,
     kXpfFieldCount
+};
+
+// libxpf 字典里的全局符号 / 结构尺寸项（14 项，名称均为样本 libxpf strings 里的原名）
+enum XpfGlobalField {
+    kXpfGlobalAllproc = 0,              // kernelSymbol.allproc
+    kXpfGlobalKernproc,                 // kernelSymbol.kernproc
+    kXpfGlobalRootvnode,                // kernelSymbol.rootvnode
+    kXpfGlobalPointerMask,              // kernelConstant.pointer_mask
+    kXpfGlobalT1szBoot,                 // kernelConstant.T1SZ_BOOT
+    kXpfGlobalProcStructSize,           // kernelStruct.proc.struct_size
+    kXpfGlobalVMMapPmap,                // kernelStruct.vm_map.pmap
+    kXpfGlobalThreadMachineContextData, // kernelStruct.thread.machine_contextData
+    kXpfGlobalThreadMachineCpuDatap,    // kernelStruct.thread.machine_CpuDatap
+    kXpfGlobalThreadMachineKstackptr,   // kernelStruct.thread.machine_kstackptr
+    kXpfGlobalThreadRecover,            // kernelStruct.thread.recover
+    kXpfGlobalMacLabelSet,              // kernelSymbol.mac_label_set
+    kXpfGlobalProcApplySandbox,         // kernelSymbol.proc_apply_sandbox
+    kXpfGlobalExceptionReturn,          // kernelSymbol.exception_return
+    kXpfGlobalCount
 };
 
 } // namespace kernel

@@ -96,7 +96,7 @@ constexpr const char* kMaxSupportedVersion = "26.0.99";
 // ----------------------------------------------------------------------------
 struct IOSBehavior {
     bool securityd_first;          // iOS 17+：安全域拷贝优先（跳 RO2 / setuid）
-    bool allows_setuid;            // iOS 17+：凭据快照不走 setuid
+    bool allows_setuid;            // 15/16 = true（可走 setuid）；17+ = false（:2186 no setuid on iOS 17+）
     bool minimal_helper_only;      // iOS 18：最小 helper-only（不做进程内 CopyKeychain）
     bool ucred_zone_may_be_ro;     // iOS 18：ucred zone 可能只读（要 RORestrictedUcredPatcher）
     bool aks_skip_heavy_decrypt;   // iOS 18：超阈值 blob 跳过重型解密

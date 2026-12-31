@@ -48,6 +48,26 @@ static const char* const kItemPrefixes[] = {
 };
 
 // ----------------------------------------------------------------------------
+// XpfGlobalField 14 项 → libxpf 字典项名（全部来自样本 libxpf strings 的原名）
+// ----------------------------------------------------------------------------
+static const char* const kGlobalItemNames[kXpfGlobalCount] = {
+    "kernelSymbol.allproc",                       // kXpfGlobalAllproc
+    "kernelSymbol.kernproc",                      // kXpfGlobalKernproc
+    "kernelSymbol.rootvnode",                     // kXpfGlobalRootvnode
+    "kernelConstant.pointer_mask",                // kXpfGlobalPointerMask
+    "kernelConstant.T1SZ_BOOT",                   // kXpfGlobalT1szBoot
+    "kernelStruct.proc.struct_size",              // kXpfGlobalProcStructSize
+    "kernelStruct.vm_map.pmap",                   // kXpfGlobalVMMapPmap
+    "kernelStruct.thread.machine_contextData",    // kXpfGlobalThreadMachineContextData
+    "kernelStruct.thread.machine_CpuDatap",       // kXpfGlobalThreadMachineCpuDatap
+    "kernelStruct.thread.machine_kstackptr",      // kXpfGlobalThreadMachineKstackptr
+    "kernelStruct.thread.recover",                // kXpfGlobalThreadRecover
+    "kernelSymbol.mac_label_set",                 // kXpfGlobalMacLabelSet
+    "kernelSymbol.proc_apply_sandbox",            // kXpfGlobalProcApplySandbox
+    "kernelSymbol.exception_return",              // kXpfGlobalExceptionReturn
+};
+
+// ----------------------------------------------------------------------------
 // dlsym 辅助
 // ----------------------------------------------------------------------------
 static void* xpf_dlsym(void* handle, const char* name) {
@@ -196,6 +216,26 @@ int XpfPatchfinder::ResolveOffsetSet(void* dict, uint64_t* out_values, bool* out
     return resolved;
 }
 
+int XpfPatchfinder::ResolveGlobals(void* dict, uint64_t* out_values, bool* out_ok) {
+    if (!out_values || !out_ok) return 0;
+    memset(out_values, 0, sizeof(uint64_t) * kXpfGlobalCount);
+    memset(out_ok, 0, sizeof(bool) * kXpfGlobalCount);
+
+    int resolved = 0;
+    for (int i = 0; i < kXpfGlobalCount; i++) {
+        const char* name = kGlobalItemNames[i];
+        if (!name) continue;
+        uint64_t v = 0;
+        if (ResolveItem(dict, name, &v)) {
+            out_values[i] = v;
+            out_ok[i] = true;
+            resolved++;
+        }
+    }
+    printf("[*] XpfPatchfinder: resolve_globals → %d/%d\n", resolved, (int)kXpfGlobalCount);
+    return resolved;
+}
+
 const char* XpfPatchfinder::LastError() const {
     if (!handle_ || !fn_get_error_) return nullptr;
     typedef const char* (*fn_t)(void);
@@ -223,6 +263,11 @@ const char* const* XpfPatchfinder::ItemPrefixes(int* count) {
         *count = n;
     }
     return kItemPrefixes;
+}
+
+const char* const* XpfPatchfinder::GlobalItemNames(int* count) {
+    if (count) *count = (int)kXpfGlobalCount;
+    return kGlobalItemNames;
 }
 
 } // namespace kernel
