@@ -112,6 +112,14 @@ public:
     //   AcqViewCntrlr 的 status / version 输出以 `runtime=<0|1>` 暴露该值。
     bool RequiresRuntimeResolve() const;
 
+    // ---- 19 字段（XpfOffsetField 序）↔ 80 项样本偏移的桥接（第 29 轮）----
+    //   field_index 取 XpfOffsetField（kXpfProcProcRO=0 … kXpfVMMapEntryLink=18）。
+    //   12 项在样本里有同名 off_* 键；7 项（ucred 5 项 + ipc_port 2 项）是语义造名，
+    //   样本无同名键 → SampleIndexForField 为 -1 → 下面三个入口返回 0 / false。
+    uint64_t SampleOffsetForField(int field_index) const;   // → SampleOffset(SampleIndexForField(field_index))
+    bool ReadSampleFieldU64(uint64_t base, int field_index, uint64_t* out) const;
+    int SampleFieldResolved(int field_index) const;         // 0/1（off_ 的 SampleFieldFound(idx)）
+
     // 19 字段里非 0 的个数（硬编码表 = 19，RuntimeXpf 占位表 = 0）
     int UsableFieldCount() const;
     // 字段总数（IOffsetProvider 的 19 个偏移访问器）

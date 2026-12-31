@@ -83,4 +83,15 @@ const SampleStructGroup* SampleStructGroupForName(const char* offset_key);
 // 27 组下标总数（== 80 当且仅当 80 项全覆盖且无重复）
 int SampleGroupedIndexTotal();
 
+// ---- 第 29 轮：19 字段 IOffsetProvider（XpfOffsetField 序）↔ 80 项样本偏移的桥接 ----
+// 19 字段里 12 项在样本里有同名 off_* 键（UserOffsetStore::FieldSampleName 非空），
+// 另外 7 项（ucred 的 cr_uid/ruid/svuid/gid/groups、ipc_port 的 ip_rights/ip_nsrequest）
+// 是第 13 轮按语义造的名，样本里没有同名键 → 下标 -1 / 组 nullptr。
+//   field_index 取 XpfOffsetField（kXpfProcProcRO=0 … kXpfVMMapEntryLink=18）
+int SampleFieldCount();                                              // 恒 19
+int SampleIndexForField(int field_index);                            // 19 字段 → 80 表下标；无同名键/越界 → -1
+const SampleStructGroup* SampleStructGroupForField(int field_index); // 19 字段 → 所属组；无 → nullptr
+const char* SampleStructGroupNameForField(int field_index);          // 19 字段 → 组名；无 → nullptr
+int SampleFieldKeyedCount();                                         // 有同名样本键的字段数（恒 12）
+
 } // namespace kernel

@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
 """test_sample_struct_groups.py — 第 25 轮：80 项样本偏移按 27 个内核结构分组 对拍
+   + 第 29 轮：19 字段 IOffsetProvider ↔ 80 项样本偏移的桥接 对拍
 
-做六件事：
-  1. include/kernel/SampleStructGroups.h：27 个枚举项 + 6 个函数声明 + struct SampleStructGroup 字段
+做七件事：
+  1. include/kernel/SampleStructGroups.h：27 个枚举项 + 11 个函数声明 + struct SampleStructGroup 字段
   2. src/kernel/SampleStructGroups.cpp：kGroups[27] 表 27 行、组名顺序 == 枚举顺序；
      27 个 kIdx* 下标数组从源码里解析出来，与 UserOffsetStore.cpp 的 kSampleOffsetNames[80]
      双向对拍：80 项全覆盖、无重复、无越界、每项名字以 "off_" + 组名 开头
-  3. KernelStructAccessor.h/.cpp：5 个新方法（SampleOffsetForName / ReadSampleNamedU64 /
-     ReadSampleNamedU32 / SampleGroupResolved / ReadSampleGroupU64）声明 + 实现 + 守卫存在
-  4. CMakeLists.txt 已收录 src/kernel/SampleStructGroups.cpp
-  5. README 头文件计数 == include/ 下 .h 实际个数（45）
-  6. 编译 + 运行 tests/sample_struct_groups_test.cpp（断言数 >= 295，fails == 0）
+  3. KernelStructAccessor.h/.cpp：8 个方法（第 25 轮 5 个 + 第 29 轮 3 个）声明 + 实现 + 守卫存在
+  4. 第 29 轮：kFieldSampleNames[19] 解析 → 12 项同名键 → 80 表下标对拍；
+     7 项语义造名（field 5-9,15,16）→ 下标 -1 / 组 nullptr；函数体守卫
+  5. CMakeLists.txt 已收录 src/kernel/SampleStructGroups.cpp
+  6. README 头文件计数 == include/ 下 .h 实际个数（45）
+  7. 编译 + 运行 tests/sample_struct_groups_test.cpp（断言数 >= 347，fails == 0）
 
 运行: python3 tests/test_sample_struct_groups.py
 """
@@ -76,17 +78,57 @@ EXPECT_FUNCS = [
     "SampleStructGroupCount", "SampleStructGroupAt", "FindSampleStructGroup",
     "SampleStructName", "SampleIndexForName", "SampleStructGroupForName",
     "SampleGroupedIndexTotal",
+    # 第 29 轮：19 字段 IOffsetProvider ↔ 80 项样本偏移桥接
+    "SampleFieldCount", "SampleIndexForField", "SampleStructGroupForField",
+    "SampleStructGroupNameForField", "SampleFieldKeyedCount",
 ]
 
 EXPECT_ACC_METHODS = [
     "SampleOffsetForName", "ReadSampleNamedU64", "ReadSampleNamedU32",
     "SampleGroupResolved", "ReadSampleGroupU64",
+    # 第 29 轮
+    "SampleOffsetForField", "ReadSampleFieldU64", "SampleFieldResolved",
+]
+
+# 第 29 轮：19 字段（XpfOffsetField 序）→ 80 表下标（与 kFieldSampleNames[19] 对拍）
+EXPECT_FIELD_IDX = [
+    12, 42, 18, 13, 40,          # 0-4   proc / proc_ro 有同名键
+    -1, -1, -1, -1, -1,          # 5-9   ucred 5 项语义造名
+    79, 78, 20, 43, 67,          # 10-14 label / task / ipc_port
+    -1, -1,                      # 15-16 ipc_port 2 项语义造名
+    69, 71,                      # 17-18 vm_map / vm_map_entry
+]
+EXPECT_FIELD_GROUP = [
+    "proc", "proc_ro", "proc_ro", "proc", "proc",
+    None, None, None, None, None,
+    "label", "label", "task", "task", "ipc_port",
+    None, None,
+    "vm_map", "vm_map_entry",
 ]
 
 
 def func_body(src, name):
     """截取 <name>(...) { ... } 的函数体（按大括号配平）。"""
     m = re.search(r"KernelStructAccessor::" + re.escape(name) + r"\s*\(", src)
+    if not m:
+        return ""
+    i = src.find("{", m.end())
+    if i < 0:
+        return ""
+    depth = 0
+    for j in range(i, len(src)):
+        if src[j] == "{":
+            depth += 1
+        elif src[j] == "}":
+            depth -= 1
+            if depth == 0:
+                return src[i:j + 1]
+    return ""
+
+
+def free_func_body(src, name):
+    """截取自由函数 <name>(...) { ... } 的函数体（按大括号配平）。"""
+    m = re.search(r"^\s*(?:int|const\s+\w+\*?|void)\s+" + re.escape(name) + r"\s*\(", src, re.M)
     if not m:
         return ""
     i = src.find("{", m.end())
@@ -232,6 +274,85 @@ def main():
     check("out_values != nullptr" in b and "out_found != nullptr" in b,
           "ReadSampleGroupU64 未给 out_values/out_found 判空（允许传 nullptr）")
 
+    # ---- 3b. 第 29 轮：19 字段（XpfOffsetField 序）↔ 80 项样本偏移桥接 ----
+    # 解析 kFieldSampleNames[19]（XpfOffsetField 同序；字符串或 nullptr）
+    m_fld = re.search(r"static const char\* const kFieldSampleNames\[19\]\s*=\s*\{(.*?)\n\};",
+                      uos_cpp, re.S)
+    check(m_fld is not None, "UserOffsetStore.cpp 找不到 kFieldSampleNames[19]")
+    field_keys = []
+    if m_fld:
+        for line in m_fld.group(1).splitlines():
+            mm = re.match(r'\s*(nullptr|"([^"]+)"),', line)
+            if mm:
+                field_keys.append(mm.group(2) if mm.group(2) else None)
+    check(len(field_keys) == 19, f"kFieldSampleNames 应有 19 项，实际 {len(field_keys)}")
+    check(sum(1 for k in field_keys if k is not None) == 12,
+          f"kFieldSampleNames 应 12 项非空，实际 {sum(1 for k in field_keys if k)}")
+    check(sum(1 for k in field_keys if k is None) == 7,
+          f"kFieldSampleNames 应 7 项 nullptr，实际 {sum(1 for k in field_keys if k is None)}")
+    for f in (5, 6, 7, 8, 9, 15, 16):
+        check(f < len(field_keys) and field_keys[f] is None,
+              f"字段 {f} 应为语义造名（样本无同名键 → nullptr）")
+
+    # 19 字段逐项对拍：键名 → 80 表下标 / 所属组
+    bad_fmap = []
+    for f in range(19):
+        key = field_keys[f] if f < len(field_keys) else None
+        exp_idx = EXPECT_FIELD_IDX[f]
+        exp_grp = EXPECT_FIELD_GROUP[f]
+        if exp_idx == -1:
+            if key is not None:
+                bad_fmap.append((f, key, "应为 nullptr"))
+            continue
+        if key is None:
+            bad_fmap.append((f, None, f"应有键名 names[{exp_idx}]"))
+            continue
+        if key not in names or names.index(key) != exp_idx:
+            bad_fmap.append((f, key, f"下标应 {exp_idx}"))
+        if idx_to_group.get(exp_idx) != exp_grp:
+            bad_fmap.append((f, key, f"组应 {exp_grp} 实 {idx_to_group.get(exp_idx)}"))
+    check(not bad_fmap, f"19 字段 → 80 表映射不符: {bad_fmap[:6]}")
+    check(EXPECT_FIELD_IDX.count(-1) == 7, "期望表应有 7 个 -1")
+    check(sorted(i for i in EXPECT_FIELD_IDX if i >= 0) ==
+          [12, 13, 18, 20, 40, 42, 43, 67, 69, 71, 78, 79],
+          "12 个有同名键字段下标集合不符")
+
+    # 自由函数体守卫（SampleStructGroups.cpp）
+    fb = free_func_body(cpp, "SampleFieldCount")
+    check("return 19;" in fb, "SampleFieldCount 未恒返回 19")
+    fb = free_func_body(cpp, "SampleIndexForField")
+    check("field_index < 0 || field_index >= 19" in fb,
+          "SampleIndexForField 缺 19 字段越界守卫")
+    check("UserOffsetStore::FieldSampleName(field_index)" in fb,
+          "SampleIndexForField 未走 FieldSampleName")
+    check("SampleIndexForName(key)" in fb,
+          "SampleIndexForField 未走 SampleIndexForName 转 80 表下标")
+    fb = free_func_body(cpp, "SampleStructGroupForField")
+    check("SampleIndexForField(field_index)" in fb,
+          "SampleStructGroupForField 未走 SampleIndexForField")
+    check("idx < 0" in fb and "kGroups[g].indices[j] == idx" in fb,
+          "SampleStructGroupForField 缺 idx 守卫或未按组下标查")
+    fb = free_func_body(cpp, "SampleStructGroupNameForField")
+    check("SampleStructGroupForField(field_index)" in fb and "g->name" in fb,
+          "SampleStructGroupNameForField 未走 SampleStructGroupForField")
+    fb = free_func_body(cpp, "SampleFieldKeyedCount")
+    check("UserOffsetStore::FieldSampleName(f)" in fb,
+          "SampleFieldKeyedCount 未统计 FieldSampleName 非空个数")
+
+    # KernelStructAccessor 3 个新入口的守卫
+    b = func_body(acc_cpp, "SampleOffsetForField")
+    check("SampleIndexForField(field_index)" in b and "idx < 0" in b and
+          "SampleOffset(idx)" in b,
+          "SampleOffsetForField 未走 SampleIndexForField → SampleOffset，或缺 idx 守卫")
+    b = func_body(acc_cpp, "ReadSampleFieldU64")
+    check("SampleIndexForField(field_index)" in b and "idx < 0" in b and
+          "ReadSampleU64(base, idx, out)" in b,
+          "ReadSampleFieldU64 未走 SampleIndexForField → ReadSampleU64")
+    b = func_body(acc_cpp, "SampleFieldResolved")
+    check("off_ == nullptr" in b and "idx < 0 || idx >= 80" in b and
+          "off_->SampleFieldFound(idx)" in b,
+          "SampleFieldResolved 缺 off_/idx 守卫或未用 SampleFieldFound")
+
     # ---- 4. CMakeLists ----
     check("src/kernel/SampleStructGroups.cpp" in cmake,
           "CMakeLists.txt 未收录 src/kernel/SampleStructGroups.cpp")
@@ -267,7 +388,7 @@ def main():
         check(m is not None, f"C++ 单测输出缺统计行: {out[:200]}")
         if m:
             n, fcount = int(m.group(1)), int(m.group(2))
-            check(n >= 295, f"C++ 断言数 {n} < 295")
+            check(n >= 347, f"C++ 断言数 {n} < 347")
             check(fcount == 0, f"C++ 断言失败 {fcount} 条: {out[:400]}")
             check(r2.returncode == 0, f"C++ 单测退出码 {r2.returncode}")
 

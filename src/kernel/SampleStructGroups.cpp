@@ -160,4 +160,40 @@ int SampleGroupedIndexTotal() {
     return n;
 }
 
+// ---- 第 29 轮：19 字段 IOffsetProvider ↔ 80 项样本偏移的桥接 ----------------
+
+int SampleFieldCount() { return 19; }
+
+int SampleIndexForField(int field_index) {
+    if (field_index < 0 || field_index >= 19) return -1;
+    // 19 字段 → 样本同名键（12 项有；7 项语义造名 → nullptr）
+    const char* key = UserOffsetStore::FieldSampleName(field_index);
+    if (key == nullptr) return -1;
+    return SampleIndexForName(key);
+}
+
+const SampleStructGroup* SampleStructGroupForField(int field_index) {
+    int idx = SampleIndexForField(field_index);
+    if (idx < 0) return nullptr;
+    for (int g = 0; g < kGroupCount; g++) {
+        for (int j = 0; j < kGroups[g].count; j++) {
+            if (kGroups[g].indices[j] == idx) return &kGroups[g];
+        }
+    }
+    return nullptr;
+}
+
+const char* SampleStructGroupNameForField(int field_index) {
+    const SampleStructGroup* g = SampleStructGroupForField(field_index);
+    return g != nullptr ? g->name : nullptr;
+}
+
+int SampleFieldKeyedCount() {
+    int n = 0;
+    for (int f = 0; f < 19; f++) {
+        if (UserOffsetStore::FieldSampleName(f) != nullptr) n++;
+    }
+    return n;
+}
+
 } // namespace kernel

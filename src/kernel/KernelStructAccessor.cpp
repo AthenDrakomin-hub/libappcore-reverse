@@ -350,6 +350,30 @@ bool KernelStructAccessor::RequiresRuntimeResolve() const {
     return off_->RequiresRuntimeResolve();
 }
 
+// ---- 第 29 轮：19 字段（XpfOffsetField 序）↔ 80 项样本偏移的桥接 ----
+
+// field_index → 80 表下标 → SampleOffset(idx)；无同名键 / 越界 / 未命中 → 0
+uint64_t KernelStructAccessor::SampleOffsetForField(int field_index) const {
+    int idx = SampleIndexForField(field_index);
+    if (idx < 0) return 0;
+    return SampleOffset(idx);
+}
+
+// 按 19 字段下标读样本 U64（走 ReadSampleU64）；无同名键 → false
+bool KernelStructAccessor::ReadSampleFieldU64(uint64_t base, int field_index, uint64_t* out) const {
+    int idx = SampleIndexForField(field_index);
+    if (idx < 0) return false;
+    return ReadSampleU64(base, idx, out);
+}
+
+// 该字段对应的样本键是否命中（0/1）；无同名键 / off_ == nullptr / 越界 → 0
+int KernelStructAccessor::SampleFieldResolved(int field_index) const {
+    if (off_ == nullptr) return 0;
+    int idx = SampleIndexForField(field_index);
+    if (idx < 0 || idx >= 80) return 0;
+    return off_->SampleFieldFound(idx) ? 1 : 0;
+}
+
 // 19 字段里非 0 的个数（硬编码表 = 19，RuntimeXpf 占位表未覆盖 = 0）
 int KernelStructAccessor::UsableFieldCount() const {
     if (off_ == nullptr) return 0;

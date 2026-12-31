@@ -15,6 +15,11 @@
 //   6. 负向：nullptr / 未知名 → -1 或 nullptr
 //   7. KernelStructAccessor：SampleOffsetForName / ReadSampleNamedU64 / ReadSampleNamedU32
 //      / SampleGroupResolved / ReadSampleGroupU64（含 max_count 截断、未知组名、空指针）
+//   8. 第 29 轮：19 字段 IOffsetProvider（XpfOffsetField 序）↔ 80 项样本偏移桥接
+//      SampleFieldCount()==19 / SampleFieldKeyedCount()==12；
+//      12 项有同名键（下标 12,42,18,13,40,79,78,20,43,67,69,71）；
+//      7 项语义造名（field 5-9,15,16）→ SampleIndexForField==-1 / 组 nullptr；
+//      KernelStructAccessor：SampleOffsetForField / ReadSampleFieldU64 / SampleFieldResolved
 //
 // 可在 Linux 上编译运行（不需要 Darwin）：
 //   g++ -std=c++17 -O0 -Wall -Wextra -Iinclude tests/sample_struct_groups_test.cpp \
@@ -342,6 +347,120 @@ int main() {
     bool nf[8];
     CHECK(accNoMem.ReadSampleGroupU64(BASE, "proc", nv, nf, 8) == 0);
     CHECK(accNoMem.SampleOffsetForName("off_proc_p_proc_ro") == 0x20);
+
+    // ---- 7. 第 29 轮：19 字段（XpfOffsetField 序）↔ 80 项样本偏移桥接 ----
+    CHECK(SampleFieldCount() == 19);
+    CHECK(SampleFieldKeyedCount() == 12);
+
+    // 12 项有同名 off_* 键的字段 → 80 表下标（与 kFieldSampleNames[19] 一致）
+    const int kFieldIdx[19] = {
+        12,   // 0  kXpfProcProcRO      off_proc_p_proc_ro
+        42,   // 1  kXpfProcROUcred     off_proc_ro_p_ucred
+        18,   // 2  kXpfProcROTask      off_proc_ro_pr_task
+        13,   // 3  kXpfProcPid         off_proc_p_pid
+        40,   // 4  kXpfProcListNext    off_proc_p_list_le_next
+        -1,   // 5  kXpfUcredUID        （语义造名）
+        -1,   // 6  kXpfUcredRUID       （语义造名）
+        -1,   // 7  kXpfUcredSVUID      （语义造名）
+        -1,   // 8  kXpfUcredGID        （语义造名）
+        -1,   // 9  kXpfUcredGroups     （语义造名）
+        79,   // 10 kXpfLabelSandbox    off_label_l_perpolicy_sandbox
+        78,   // 11 kXpfLabelAMFI       off_label_l_perpolicy_amfi
+        20,   // 12 kXpfTaskItkSpace    off_task_itk_space
+        43,   // 13 kXpfTaskVMMap       off_task_map
+        67,   // 14 kXpfIpcPortKObject  off_ipc_port_ip_kobject
+        -1,   // 15 kXpfIpcPortRights   （语义造名）
+        -1,   // 16 kXpfIpcPortNSReqs   （语义造名）
+        69,   // 17 kXpfVMMapHdr        off_vm_map_hdr
+        71,   // 18 kXpfVMMapEntryLink  off_vm_map_entry_links_next
+    };
+    const char* kFieldGroup[19] = {
+        "proc", "proc_ro", "proc_ro", "proc", "proc",
+        nullptr, nullptr, nullptr, nullptr, nullptr,
+        "label", "label", "task", "task", "ipc_port",
+        nullptr, nullptr,
+        "vm_map", "vm_map_entry",
+    };
+    int bad_fidx = 0, bad_fgrp = 0, bad_fname = 0;
+    for (int f = 0; f < 19; f++) {
+        if (SampleIndexForField(f) != kFieldIdx[f]) bad_fidx++;
+        const SampleStructGroup* fg = SampleStructGroupForField(f);
+        if (kFieldGroup[f] == nullptr) {
+            if (fg != nullptr) bad_fgrp++;
+            if (SampleStructGroupNameForField(f) != nullptr) bad_fname++;
+        } else {
+            if (fg == nullptr || fg->name == nullptr) { bad_fgrp++; continue; }
+            if (std::strcmp(fg->name, kFieldGroup[f]) != 0) bad_fgrp++;
+            const char* fgn = SampleStructGroupNameForField(f);
+            if (fgn == nullptr || std::strcmp(fgn, kFieldGroup[f]) != 0) bad_fname++;
+            // 下标必须真的落在这个组里
+            bool in_g = false;
+            for (int j = 0; j < fg->count; j++)
+                if (fg->indices[j] == kFieldIdx[f]) in_g = true;
+            if (!in_g) bad_fgrp++;
+        }
+    }
+    CHECK(bad_fidx == 0);
+    CHECK(bad_fgrp == 0);
+    CHECK(bad_fname == 0);
+    // 越界字段下标
+    CHECK(SampleIndexForField(-1) == -1);
+    CHECK(SampleIndexForField(19) == -1);
+    CHECK(SampleIndexForField(100) == -1);
+    CHECK(SampleStructGroupForField(-1) == nullptr);
+    CHECK(SampleStructGroupForField(19) == nullptr);
+    CHECK(SampleStructGroupNameForField(-1) == nullptr);
+    CHECK(SampleStructGroupNameForField(19) == nullptr);
+    // 抽查：与按名入口结果一致
+    CHECK(SampleIndexForField(0) == SampleIndexForName("off_proc_p_proc_ro"));
+    CHECK(SampleIndexForField(10) == SampleIndexForName("off_label_l_perpolicy_sandbox"));
+    CHECK(SampleStructGroupForField(18) == FindSampleStructGroup("vm_map_entry"));
+    CHECK(SampleStructGroupForField(17) == FindSampleStructGroup("vm_map"));
+    CHECK(SampleStructGroupForField(14) == FindSampleStructGroup("ipc_port"));
+    CHECK(SampleStructGroupForField(2) == FindSampleStructGroup("proc_ro"));
+
+    // KernelStructAccessor：SampleOffsetForField（桩命中 #12/#13/#20）
+    CHECK(acc.SampleOffsetForField(0) == 0x20);      // #12 off_proc_p_proc_ro
+    CHECK(acc.SampleOffsetForField(3) == 0x68);      // #13 off_proc_p_pid
+    CHECK(acc.SampleOffsetForField(12) == 0x388);    // #20 off_task_itk_space
+    CHECK(acc.SampleOffsetForField(1) == 0);         // #42 未命中
+    CHECK(acc.SampleOffsetForField(5) == 0);         // 无同名键
+    CHECK(acc.SampleOffsetForField(-1) == 0);
+    CHECK(acc.SampleOffsetForField(19) == 0);
+    CHECK(KernelStructAccessor(nullptr, &prov).SampleOffsetForField(0) == 0x20);  // 只读 off_（不看 km）
+    CHECK(KernelStructAccessor(&km, nullptr).SampleOffsetForField(0) == 0);       // off_ == nullptr
+
+    // ReadSampleFieldU64
+    uint64_t fv = 0;
+    CHECK(acc.ReadSampleFieldU64(BASE, 0, &fv) && fv == 0x777000);
+    CHECK(acc.ReadSampleFieldU64(BASE, 12, &fv) && fv == 0xabc000);
+    CHECK(!acc.ReadSampleFieldU64(BASE, 3, &fv));     // #13 仅 4 字节 → u64 短读
+    CHECK(!acc.ReadSampleFieldU64(BASE, 1, &fv));     // #42 未命中
+    CHECK(!acc.ReadSampleFieldU64(BASE, 5, &fv));     // 无同名键
+    CHECK(!acc.ReadSampleFieldU64(BASE, -1, &fv));
+    CHECK(!acc.ReadSampleFieldU64(BASE, 19, &fv));
+    CHECK(!acc.ReadSampleFieldU64(0, 0, &fv));        // base == 0
+    CHECK(!acc.ReadSampleFieldU64(BASE, 0, nullptr)); // out == nullptr
+    // 无同名键 / 越界不产生读请求（未命中 #42 会下发 1 次读请求，不在本断言范围）
+    int rc_before = km.read_calls;
+    CHECK(!acc.ReadSampleFieldU64(BASE, 5, &fv));
+    CHECK(!acc.ReadSampleFieldU64(BASE, 15, &fv));
+    CHECK(!acc.ReadSampleFieldU64(BASE, 19, &fv));
+    CHECK(km.read_calls == rc_before);
+
+    // SampleFieldResolved
+    CHECK(acc.SampleFieldResolved(0) == 1);          // #12 命中
+    CHECK(acc.SampleFieldResolved(3) == 1);          // #13 命中
+    CHECK(acc.SampleFieldResolved(12) == 1);         // #20 命中
+    CHECK(acc.SampleFieldResolved(1) == 0);          // #42 未命中
+    CHECK(acc.SampleFieldResolved(5) == 0);          // 无同名键
+    CHECK(acc.SampleFieldResolved(15) == 0);
+    CHECK(acc.SampleFieldResolved(-1) == 0);
+    CHECK(acc.SampleFieldResolved(19) == 0);
+    CHECK(KernelStructAccessor(nullptr, &prov).SampleFieldResolved(0) == 1);  // 只读 off_
+    CHECK(KernelStructAccessor(&km, nullptr).SampleFieldResolved(0) == 0);
+    CHECK(KernelStructAccessor(nullptr, nullptr).SampleFieldResolved(0) == 0);
+    CHECK(KernelStructAccessor(nullptr, nullptr).ReadSampleFieldU64(BASE, 0, &fv) == false);
 
     printf("[sample_struct_groups_test] checks=%d fails=%d\n", g_checks, g_fails);
     return g_fails == 0 ? 0 : 1;
