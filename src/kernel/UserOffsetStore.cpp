@@ -20,6 +20,12 @@ const char* UserOffsetStore::KeyPrefix() {
 
 // ---- 文件 fallback ----
 
+// 第 58 轮：Load / Save / Remove 三处重复的 `snprintf(full_key, sizeof(full_key), "%s%s",
+//   KeyPrefix(), key)` 收口。语义逐项不变（调用方均已判 key 非空）。
+static void FormatKey(const char* key, char* out, size_t out_size) {
+    snprintf(out, out_size, "%s%s", UserOffsetStore::KeyPrefix(), key);
+}
+
 static bool file_get(const char* path, const char* full_key, uint64_t* out) {
     if (!path || !*path) return false;
     FILE* f = fopen(path, "r");
@@ -105,7 +111,7 @@ bool UserOffsetStore::Load(const char* key, uint64_t* out, uint64_t fallback) {
         return false;
     }
     char full_key[256];
-    snprintf(full_key, sizeof(full_key), "%s%s", KeyPrefix(), key);
+    FormatKey(key, full_key, sizeof(full_key));
     return LoadRaw(full_key, out, fallback);
 }
 
@@ -158,7 +164,7 @@ bool UserOffsetStore::LoadRaw(const char* full_key, uint64_t* out, uint64_t fall
 bool UserOffsetStore::Save(const char* key, uint64_t value) {
     if (!key || !*key) return false;
     char full_key[256];
-    snprintf(full_key, sizeof(full_key), "%s%s", KeyPrefix(), key);
+    FormatKey(key, full_key, sizeof(full_key));
     return SaveRaw(full_key, value);
 }
 
@@ -187,7 +193,7 @@ bool UserOffsetStore::SaveRaw(const char* full_key, uint64_t value) {
 bool UserOffsetStore::Remove(const char* key) {
     if (!key || !*key) return false;
     char full_key[256];
-    snprintf(full_key, sizeof(full_key), "%s%s", KeyPrefix(), key);
+    FormatKey(key, full_key, sizeof(full_key));
     return RemoveRaw(full_key);
 }
 
@@ -434,51 +440,43 @@ const char* const* UserOffsetStore::LaraGlobalNames(int* count) {
     return kLaraGlobalNames;
 }
 
+// 第 58 轮：LoadLaraGlobals / LoadExtraGlobals 共 10 段同形
+//   「LoadRaw 一次 → 写 has_* + 值 + 计数」收口；v 在 helper 内每次重建为 0，语义同原 `v = 0;`
+static void LoadOneRaw(const char* name, uint64_t* field, bool* has_flag, int* hit) {
+    uint64_t v = 0;
+    *has_flag = UserOffsetStore::LoadRaw(name, &v, 0);
+    *field = v;
+    if (*has_flag) (*hit)++;
+}
+
+// 第 58 轮：SaveLaraGlobals / SaveExtraGlobals 共 10 段同形
+//   「has_* 为真且 SaveRaw 成功 → 计数」收口
+static void SaveOneRaw(const char* name, uint64_t value, bool has_flag, int* saved) {
+    if (has_flag && UserOffsetStore::SaveRaw(name, value)) (*saved)++;
+}
+
 int UserOffsetStore::LoadLaraGlobals(LaraGlobals* out) {
     if (!out) return 0;
     int hit = 0;
-    uint64_t v = 0;
 
-    out->has_kernprocoff = LoadRaw(kLaraGlobalNames[0], &v, 0);
-    out->kernprocoff = v;
-    if (out->has_kernprocoff) hit++;
-
-    v = 0;
-    out->has_allprocoff = LoadRaw(kLaraGlobalNames[1], &v, 0);
-    out->allprocoff = v;
-    if (out->has_allprocoff) hit++;
-
-    v = 0;
-    out->has_rootvnodeoff = LoadRaw(kLaraGlobalNames[2], &v, 0);
-    out->rootvnodeoff = v;
-    if (out->has_rootvnodeoff) hit++;
-
-    v = 0;
-    out->has_kernproc_size = LoadRaw(kLaraGlobalNames[3], &v, 0);
-    out->kernproc_size = v;
-    if (out->has_kernproc_size) hit++;
-
-    v = 0;
-    out->has_mac_proc_enforce_off = LoadRaw(kLaraGlobalNames[4], &v, 0);
-    out->mac_proc_enforce_off = v;
-    if (out->has_mac_proc_enforce_off) hit++;
-
-    v = 0;
-    out->has_t1sz_boot = LoadRaw(kLaraGlobalNames[5], &v, 0);
-    out->t1sz_boot = v;
-    if (out->has_t1sz_boot) hit++;
+    LoadOneRaw(kLaraGlobalNames[0], &out->kernprocoff, &out->has_kernprocoff, &hit);
+    LoadOneRaw(kLaraGlobalNames[1], &out->allprocoff, &out->has_allprocoff, &hit);
+    LoadOneRaw(kLaraGlobalNames[2], &out->rootvnodeoff, &out->has_rootvnodeoff, &hit);
+    LoadOneRaw(kLaraGlobalNames[3], &out->kernproc_size, &out->has_kernproc_size, &hit);
+    LoadOneRaw(kLaraGlobalNames[4], &out->mac_proc_enforce_off, &out->has_mac_proc_enforce_off, &hit);
+    LoadOneRaw(kLaraGlobalNames[5], &out->t1sz_boot, &out->has_t1sz_boot, &hit);
 
     return hit;
 }
 
 int UserOffsetStore::SaveLaraGlobals(const LaraGlobals& in) {
     int saved = 0;
-    if (in.has_kernprocoff && SaveRaw(kLaraGlobalNames[0], in.kernprocoff)) saved++;
-    if (in.has_allprocoff && SaveRaw(kLaraGlobalNames[1], in.allprocoff)) saved++;
-    if (in.has_rootvnodeoff && SaveRaw(kLaraGlobalNames[2], in.rootvnodeoff)) saved++;
-    if (in.has_kernproc_size && SaveRaw(kLaraGlobalNames[3], in.kernproc_size)) saved++;
-    if (in.has_mac_proc_enforce_off && SaveRaw(kLaraGlobalNames[4], in.mac_proc_enforce_off)) saved++;
-    if (in.has_t1sz_boot && SaveRaw(kLaraGlobalNames[5], in.t1sz_boot)) saved++;
+    SaveOneRaw(kLaraGlobalNames[0], in.kernprocoff, in.has_kernprocoff, &saved);
+    SaveOneRaw(kLaraGlobalNames[1], in.allprocoff, in.has_allprocoff, &saved);
+    SaveOneRaw(kLaraGlobalNames[2], in.rootvnodeoff, in.has_rootvnodeoff, &saved);
+    SaveOneRaw(kLaraGlobalNames[3], in.kernproc_size, in.has_kernproc_size, &saved);
+    SaveOneRaw(kLaraGlobalNames[4], in.mac_proc_enforce_off, in.has_mac_proc_enforce_off, &saved);
+    SaveOneRaw(kLaraGlobalNames[5], in.t1sz_boot, in.has_t1sz_boot, &saved);
     return saved;
 }
 
@@ -636,36 +634,21 @@ const char* const* UserOffsetStore::ExtraGlobalNames(int* count) {
 int UserOffsetStore::LoadExtraGlobals(ExtraGlobals* out) {
     if (!out) return 0;
     int hit = 0;
-    uint64_t v = 0;
 
-    out->has_t1sz_boot = LoadRaw(kExtraGlobalNames[0], &v, 0);
-    out->t1sz_boot = v;
-    if (out->has_t1sz_boot) hit++;
-
-    v = 0;
-    out->has_smr_base = LoadRaw(kExtraGlobalNames[1], &v, 0);
-    out->smr_base = v;
-    if (out->has_smr_base) hit++;
-
-    v = 0;
-    out->has_sizeof_ipc_entry = LoadRaw(kExtraGlobalNames[2], &v, 0);
-    out->sizeof_ipc_entry = v;
-    if (out->has_sizeof_ipc_entry) hit++;
-
-    v = 0;
-    out->has_pac_mask = LoadRaw(kExtraGlobalNames[3], &v, 0);
-    out->pac_mask = v;
-    if (out->has_pac_mask) hit++;
+    LoadOneRaw(kExtraGlobalNames[0], &out->t1sz_boot, &out->has_t1sz_boot, &hit);
+    LoadOneRaw(kExtraGlobalNames[1], &out->smr_base, &out->has_smr_base, &hit);
+    LoadOneRaw(kExtraGlobalNames[2], &out->sizeof_ipc_entry, &out->has_sizeof_ipc_entry, &hit);
+    LoadOneRaw(kExtraGlobalNames[3], &out->pac_mask, &out->has_pac_mask, &hit);
 
     return hit;
 }
 
 int UserOffsetStore::SaveExtraGlobals(const ExtraGlobals& in) {
     int saved = 0;
-    if (in.has_t1sz_boot && SaveRaw(kExtraGlobalNames[0], in.t1sz_boot)) saved++;
-    if (in.has_smr_base && SaveRaw(kExtraGlobalNames[1], in.smr_base)) saved++;
-    if (in.has_sizeof_ipc_entry && SaveRaw(kExtraGlobalNames[2], in.sizeof_ipc_entry)) saved++;
-    if (in.has_pac_mask && SaveRaw(kExtraGlobalNames[3], in.pac_mask)) saved++;
+    SaveOneRaw(kExtraGlobalNames[0], in.t1sz_boot, in.has_t1sz_boot, &saved);
+    SaveOneRaw(kExtraGlobalNames[1], in.smr_base, in.has_smr_base, &saved);
+    SaveOneRaw(kExtraGlobalNames[2], in.sizeof_ipc_entry, in.has_sizeof_ipc_entry, &saved);
+    SaveOneRaw(kExtraGlobalNames[3], in.pac_mask, in.has_pac_mask, &saved);
     return saved;
 }
 

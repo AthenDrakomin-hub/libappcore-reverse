@@ -313,6 +313,23 @@
 > detect_ios_major 未改坏 + 7 区间 oracle 逐项 + 反向断言 IsViable 体内不再直调 detect_ios_major 与
 > major 比较 + 剥注释后全文件 `detect_ios_major();` 调用只剩 1 处 + Linux 探针抽 MajorRange 原文
 > 配 stub 真编译真跑，枚举 major 0..26 对 7 组区间逐点比对）。判定逻辑与对外协议输出不变。
+>
+> 第 58 轮（实现收口，不改协议输出）：`src/kernel/UserOffsetStore.cpp` 两处收口。
+> ① 新增 `static void FormatKey(const char* key, char* out, size_t out_size)`（体内
+> `snprintf(out, out_size, "%s%s", UserOffsetStore::KeyPrefix(), key);`），`Load` / `Save` / `Remove`
+> 三处重复的 `char full_key[256]; snprintf(full_key, sizeof(full_key), "%s%s", KeyPrefix(), key);`
+> 改走 `FormatKey(key, full_key, sizeof(full_key));`（调用方均已判 key 非空）。
+> ② 新增 `LoadOneRaw(name, field, has_flag, hit)`（`uint64_t v = 0;` → `*has_flag = LoadRaw(name, &v, 0);`
+> → `*field = v;` → `if (*has_flag) (*hit)++;`）与 `SaveOneRaw(name, value, has_flag, saved)`
+> （`if (has_flag && SaveRaw(name, value)) (*saved)++;`），把 `LoadLaraGlobals`(6) / `LoadExtraGlobals`(4)
+> 共 10 段、`SaveLaraGlobals`(6) / `SaveExtraGlobals`(4) 共 10 段同形重复改成逐项 helper 调用，
+> 名字下标与字段对逐项照原（kLaraGlobalNames[0..5] → kernprocoff/allprocoff/rootvnodeoff/
+> kernproc_size/mac_proc_enforce_off/t1sz_boot；kExtraGlobalNames[0..3] → t1sz_boot/smr_base/
+> sizeof_ipc_entry/pac_mask）。新增 `tests/test_user_offset_store_refactor.py`（59 断言：helper 形态 +
+> 三处入口走 FormatKey + 反向断言无 snprintf(full_key)/KeyPrefix() + 4 个全局键函数逐项 helper 调用 +
+> 反向断言无 LoadRaw/SaveRaw 直调 + Linux 探针真编译真跑 UserOffsetStore.cpp：文件内容带
+> lara.offset. 前缀、Save/Load/Remove/Has、6 项全量与部分 has 往返、4 项往返、nullptr 守卫）。
+> 读写语义与对外协议输出不变。
 
 ### 1.4 数据传输
 
