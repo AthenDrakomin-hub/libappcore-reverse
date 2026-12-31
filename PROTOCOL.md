@@ -273,6 +273,18 @@
 > 故与旧式逐项等价。新增 `tests/test_dopamine_strategies.py`（80 断言，源码级对拍，
 > 含反向断言：子类 `IsViable` 体内不得再直调 `file_exists` / `VersionInRange` / 硬编码路径）。
 > 判定结果与对外行为不变。
+>
+> 第 55 轮（实现收口，不改协议输出）：4 个 .cpp 里 10 处 `DoExploit` / `Run` 入口原先都写
+> `if (!out_result) return false; memset(out_result, 0, sizeof(ExploitResult));`（DopamineStrategies
+> 那处是 `sizeof(*out_result)`，等价），本轮在 `include/exploit/IExploitStrategy.h` 的 `ExploitResult`
+> 定义之后新增 `inline bool BeginExploit(ExploitResult* out_result)`（空指针 → false；否则
+> `memset(out_result, 0, sizeof(ExploitResult))` 并 `return true;`），并给头文件补 `#include <cstring>`。
+> 10 处入口（OtherExploitStrategies 7 个 `DoExploit` + SockPortStrategy::DoExploit +
+> TimeWasteExploit::Run + DynLibStrategy::DoExploit）统一改成函数体第一条语句
+> `if (!BeginExploit(out_result)) return false;`。空指针语义与清零范围逐项不变（`sizeof(ExploitResult)`
+> 与 `sizeof(*out_result)` 对指针解引用取型结果相同），对外协议输出不变。新增
+> `tests/test_exploit_result_init.py`（53 断言：头文件形态 + 10 处入口逐一定位 + 反向断言 +
+> Linux 探针真编译真跑 BeginExploit 两条语义）。
 
 ### 1.4 数据传输
 

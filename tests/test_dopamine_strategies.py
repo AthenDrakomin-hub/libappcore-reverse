@@ -33,8 +33,6 @@ def check(cond, msg):
     if not cond:
         fails.append(msg)
         print(f"FAIL  {msg}")
-    else:
-        print(f"OK    {msg}")
 
 
 def method_body(src, sig):
