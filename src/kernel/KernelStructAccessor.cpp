@@ -134,6 +134,14 @@ bool KernelStructAccessor::UcredGroups(uint64_t ucred, uint32_t* out, int count)
     return ReadBytes(km_, ucred + off, out, (size_t)count * sizeof(uint32_t));
 }
 
+// cr_groups[0..count) 连续写（count 上限 16，见头文件）
+bool KernelStructAccessor::SetUcredGroups(uint64_t ucred, const uint32_t* groups, int count) const {
+    if (off_ == nullptr || groups == nullptr || count <= 0 || count > 16) return false;
+    uint32_t off = off_->UcredGroups();
+    if (off == 0 || ucred == 0) return false;
+    return WriteBytes(km_, ucred + off, groups, (size_t)count * sizeof(uint32_t));
+}
+
 bool KernelStructAccessor::UcredLabelSandbox(uint64_t ucred, uint64_t* out) const {
     if (off_ == nullptr) return false;
     return ReadU64(ucred, off_->LabelSandbox(), out);

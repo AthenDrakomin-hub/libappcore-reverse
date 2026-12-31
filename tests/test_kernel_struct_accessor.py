@@ -47,7 +47,7 @@ EXPECT_METHODS = [
     "ProcPid", "ProcProcRO", "ProcListNext",
     "ProcROUcred", "ProcROTask",
     "UcredUID", "UcredRUID", "UcredSVUID", "UcredGID",
-    "SetUcredUID", "SetUcredGID", "UcredGroups",
+    "SetUcredUID", "SetUcredGID", "UcredGroups", "SetUcredGroups",
     "UcredLabelSandbox", "UcredLabelAMFI",
     "TaskItkSpace", "TaskVMMap",
     "IpcPortKObject", "IpcPortRights", "IpcPortNSRequests",
@@ -106,7 +106,7 @@ def main():
     check(impl == set(EXPECT_METHODS),
           f".cpp 方法集合与期望不符: 多 {sorted(impl - set(EXPECT_METHODS))} / "
           f"少 {sorted(set(EXPECT_METHODS) - impl)}")
-    check(len(EXPECT_METHODS) == 37, f"成员数应为 37，脚本内是 {len(EXPECT_METHODS)}")
+    check(len(EXPECT_METHODS) == 38, f"成员数应为 38，脚本内是 {len(EXPECT_METHODS)}")
 
     # ---- 2. 19 个偏移访问器全部被消费 + UsableFieldCount 顺序对拍 ----
     for g in OFFSET_GETTERS:
@@ -161,6 +161,10 @@ def main():
     # UcredGroups 上限 16；SampleOffset 越界 80
     bg = func_body(cpp, "UcredGroups")
     check("count <= 0 || count > 16" in bg, "UcredGroups 缺 count 上下界守卫")
+    bgw = func_body(cpp, "SetUcredGroups")
+    check("count <= 0 || count > 16" in bgw, "SetUcredGroups 缺 count 上下界守卫")
+    check("groups == nullptr" in bgw, "SetUcredGroups 缺空指针守卫")
+    check("WriteBytes(" in bgw, "SetUcredGroups 未走 WriteBytes 统一写入口")
     bs = func_body(cpp, "SampleOffset")
     check("idx < 0 || idx >= 80" in bs, "SampleOffset 缺 idx 越界守卫")
     check("SampleFieldFound(idx)" in bs and "SampleField(idx)" in bs,

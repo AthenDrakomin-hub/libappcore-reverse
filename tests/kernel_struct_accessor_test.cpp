@@ -225,6 +225,23 @@ int main() {
         CHECK(!acc.UcredGroups(UCRED, groups, 17));  // 上限 16
         CHECK(!acc.UcredGroups(UCRED, nullptr, 3));
 
+        // 第 21 轮：SetUcredGroups（cr_groups 连续写，count 上限 16）
+        {
+            uint32_t ng[16] = {0};
+            CHECK(acc.SetUcredGroups(UCRED, ng, 16));
+            uint32_t back_g[3] = {0xffff, 0xffff, 0xffff};
+            CHECK(acc.UcredGroups(UCRED, back_g, 3));
+            CHECK(back_g[0] == 0 && back_g[1] == 0 && back_g[2] == 0);
+            CHECK(!acc.SetUcredGroups(UCRED, nullptr, 3));
+            CHECK(!acc.SetUcredGroups(UCRED, ng, 0));
+            CHECK(!acc.SetUcredGroups(UCRED, ng, -1));
+            CHECK(!acc.SetUcredGroups(UCRED, ng, 17));     // 上限 16
+            CHECK(!acc.SetUcredGroups(0, ng, 3));          // base == 0
+            // 还原 groups[0..2] = 0,5,501（不影响后续断言）
+            uint32_t orig_g[3] = {0, 5, 501};
+            CHECK(acc.SetUcredGroups(UCRED, orig_g, 3));
+        }
+
         // 写 uid/gid 再读回
         CHECK(acc.SetUcredUID(UCRED, 0));
         CHECK(acc.SetUcredGID(UCRED, 0));
@@ -342,6 +359,12 @@ int main() {
         CHECK(!acc17.VMMapEntryLink(ENTRY, &v));
         CHECK(km17.read_calls == before);           // 0 偏移不下发读请求
         CHECK(!acc17.SetUcredUID(UCRED, 0));
+        {
+            uint32_t zg[4] = {0};
+            int wbefore = km17.write_calls;
+            CHECK(!acc17.SetUcredGroups(UCRED, zg, 4));
+            CHECK(km17.write_calls == wbefore);
+        }
         CHECK(km17.write_calls == 0);
         CHECK(acc17.UcredOfProc(PROC) == 0);
         CHECK(acc17.TaskOfProc(PROC) == 0);

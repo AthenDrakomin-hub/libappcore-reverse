@@ -48,6 +48,8 @@ public:
     bool SetUcredGID(uint64_t ucred, uint32_t gid) const;
     // 读 cr_groups[0..count)（count 上限 16）
     bool UcredGroups(uint64_t ucred, uint32_t* out, int count) const;
+    // 写 cr_groups[0..count)（第 21 轮：KernelUcredStealer::PatchGroups 的消费入口）
+    bool SetUcredGroups(uint64_t ucred, const uint32_t* groups, int count) const;
     // cr_label 的两个 perpolicy 偏移（LabelSandbox / LabelAMFI）
     bool UcredLabelSandbox(uint64_t ucred, uint64_t* out) const;
     bool UcredLabelAMFI(uint64_t ucred, uint64_t* out) const;

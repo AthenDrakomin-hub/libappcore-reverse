@@ -171,6 +171,7 @@ def main():
         "src/kernel/VersionSupport.cpp",
         "src/permissions/SecuritydFirstPath.cpp",
         "src/permissions/KernelUcredStealer.cpp",
+        "src/kernel/KernelStructAccessor.cpp",   # 第 21 轮：KernelUcredStealer 迁到 accessor
         "-ldl", "-o", str(exe.relative_to(ROOT)),
     ]
     r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)

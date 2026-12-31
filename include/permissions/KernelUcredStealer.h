@@ -46,6 +46,13 @@ public:
     //   返回 plan.next / plan.block / plan.reason / plan.evidence_line
     static SecuritydCopyPlan CopyPlanForVersion(const char* ios_version);
 
+    // ---- 第 21 轮：偏移消费统一走 kernel::KernelStructAccessor ----------------
+    //   true（默认）= 全部经 kernel::KernelStructAccessor（零偏移 = 未解析 → 不发读请求）
+    //   false       = 回退到第 20 轮前的直接 km->Read(ptr + offsets->Xxx()) 写法（可回滚）
+    //   见 reports/round21_ucred_stealer_accessor.md
+    void SetUseAccessor(bool on) { use_accessor_ = on; }
+    bool UseAccessor() const { return use_accessor_; }
+
 private:
     // 修改 UID/GID 为 0
     void PatchUID(kernel::IKernelMemory* km, uint64_t ucred, kernel::IOffsetProvider* off);
@@ -59,6 +66,9 @@ private:
     uint32_t orig_svuid_;
     uint32_t orig_gid_;
     uint8_t orig_groups_[64];
+
+    // 第 21 轮：偏移消费路径开关（默认走 KernelStructAccessor）
+    bool use_accessor_;
 };
 
 } // namespace permissions

@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+"""test_ucred_stealer_accessor.py — 第 21 轮：KernelUcredStealer 迁到 kernel::KernelStructAccessor 对拍
+
+做五件事：
+  1. 头文件开关：SetUseAccessor / UseAccessor / use_accessor_ 已声明，构造函数初始化 true
+  2. 源文件：include "kernel/KernelStructAccessor.h"；6 个函数（FindCurrentProc / Steal /
+     BackupUcred / RestoreUcred / PatchUID / PatchGroups）都有 `if (use_accessor_)` 分支，
+     且每个分支都构造 `kernel::KernelStructAccessor acc(km, offsets)`
+  3. 旧路径保留可回滚：6 处「旧路径（SetUseAccessor(false) 时回滚使用）」注释 +
+     旧直读 km->Read/km->Write + offsets-> 仍在（备份/回滚不丢）
+  4. Steal 的 accessor 分支有 `UsableFieldCount() == 0` 拒绝（0 偏移不读）；
+     PatchGroups 走 SetUcredGroups(ucred, groups, 16)
+  5. 编译 + 运行 tests/ucred_stealer_accessor_test.cpp（断言数 >= 48，fails == 0）
+
+运行: python3 tests/test_ucred_stealer_accessor.py
+"""
+
+import pathlib
+import re
+import subprocess
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+SCRATCH = ROOT / ".slb-scratch"
+SCRATCH.mkdir(exist_ok=True)
+TEST_CPP = ROOT / "tests/ucred_stealer_accessor_test.cpp"
+
+fails = []
+checks = 0
+
+
+def check(cond, msg):
+    global checks
+    checks += 1
+    if not cond:
+        fails.append(msg)
+        print(f"FAIL  {msg}")
+
+
+def read(p):
+    return (ROOT / p).read_text(encoding="utf-8", errors="replace")
+
+
+def func_body(src, name):
+    """截取 functions::<name>(...) { ... } 的函数体（按大括号配平）。"""
+    m = re.search(r"KernelUcredStealer::" + re.escape(name) + r"\s*\(", src)
+    if not m:
+        return ""
+    i = src.find("{", m.end())
+    if i < 0:
+        return ""
+    depth = 0
+    for j in range(i, len(src)):
+        if src[j] == "{":
+            depth += 1
+        elif src[j] == "}":
+            depth -= 1
+            if depth == 0:
+                return src[i:j + 1]
+    return ""
+
+
+FUNCS = ["FindCurrentProc", "Steal", "BackupUcred", "RestoreUcred", "PatchUID", "PatchGroups"]
+
+
+def main():
+    h = read("include/permissions/KernelUcredStealer.h")
+    cpp = read("src/permissions/KernelUcredStealer.cpp")
+    acc_h = read("include/kernel/KernelStructAccessor.h")
+    acc_cpp = read("src/kernel/KernelStructAccessor.cpp")
+
+    # ---- 1. 头文件开关 ----
+    check("void SetUseAccessor(bool on)" in h, "KernelUcredStealer.h 缺 SetUseAccessor")
+    check("bool UseAccessor() const" in h, "KernelUcredStealer.h 缺 UseAccessor")
+    check("bool use_accessor_;" in h, "KernelUcredStealer.h 缺 use_accessor_ 成员")
+    check("第 21 轮" in h, "KernelUcredStealer.h 缺第 21 轮注释")
+    m = re.search(r"KernelUcredStealer::KernelUcredStealer\(\)\s*:\s*([^{]*)\{", cpp, re.S)
+    check(m is not None, "找不到 KernelUcredStealer 构造函数初始化列表")
+    if m:
+        check("use_accessor_(true)" in m.group(1),
+              f"构造函数未初始化 use_accessor_(true): {m.group(1)!r}")
+
+    # ---- 2. include + 6 个函数的 accessor 分支 ----
+    check('#include "kernel/KernelStructAccessor.h"' in cpp,
+          'KernelUcredStealer.cpp 未 include "kernel/KernelStructAccessor.h"')
+
+    for fn in FUNCS:
+        b = func_body(cpp, fn)
+        check(b != "", f"找不到 KernelUcredStealer::{fn}")
+        if not b:
+            continue
+        check("if (use_accessor_)" in b, f"{fn} 缺 `if (use_accessor_)` 分支")
+        check("kernel::KernelStructAccessor acc(km, offsets)" in b,
+              f"{fn} 的 accessor 分支未构造 `kernel::KernelStructAccessor acc(km, offsets)`")
+        check("// 旧路径（SetUseAccessor(false) 时回滚使用" in b,
+              f"{fn} 未保留 `// 旧路径（SetUseAccessor(false) 时回滚使用…）` 分支")
+
+    # ---- 3. 旧路径仍在（回滚不丢） ----
+    for old_pat in (
+        "km->Read<uint32_t>(proc + offsets->ProcPid())",
+        "km->Read<uint64_t>(proc + offsets->ProcListNext())",
+        "km->Read<uint64_t>(proc + offsets->ProcProcRO())",
+        "km->Read<uint64_t>(proc_ro + offsets->ProcROUcred())",
+        "km->Read<uint32_t>(ucred + offsets->UcredUID())",
+        "km->Write<uint32_t>(ucred + offsets->UcredUID(), orig_uid_)",
+        "km->Write<uint32_t>(ucred + offsets->UcredUID(), 0)",
+        "km->Write(ucred + offsets->UcredGroups(), groups, sizeof(groups))",
+    ):
+        check(old_pat in cpp, f"旧直读路径丢失: {old_pat}")
+    n_legacy = cpp.count("// 旧路径（SetUseAccessor(false) 时回滚使用")
+    check(n_legacy == 6, f"回滚注释数应为 6，实际 {n_legacy}")
+
+    # ---- 4. Steal 的 0 偏移拒绝 + PatchGroups 走 SetUcredGroups ----
+    sb = func_body(cpp, "Steal")
+    check("UsableFieldCount() == 0" in sb, "Steal 缺 UsableFieldCount()==0 拒绝")
+    check("acc.ProcProcRO(proc, &proc_ro)" in sb, "Steal 的 accessor 分支未用 acc.ProcProcRO")
+    check("acc.ProcROUcred(proc_ro, &ucred)" in sb, "Steal 的 accessor 分支未用 acc.ProcROUcred")
+    pg = func_body(cpp, "PatchGroups")
+    check("acc.SetUcredGroups(ucred, groups, 16)" in pg, "PatchGroups 未走 SetUcredGroups(ucred, groups, 16)")
+    bu = func_body(cpp, "BackupUcred")
+    for g in ("acc.UcredUID", "acc.UcredRUID", "acc.UcredSVUID", "acc.UcredGID"):
+        check(g in bu, f"BackupUcred 的 accessor 分支缺 {g}")
+    pu = func_body(cpp, "PatchUID")
+    check("acc.SetUcredUID(ucred, 0)" in pu, "PatchUID 未走 SetUcredUID(ucred, 0)")
+    check("acc.SetUcredGID(ucred, 0)" in pu, "PatchUID 未走 SetUcredGID(ucred, 0)")
+    ru = func_body(cpp, "RestoreUcred")
+    check("acc.WriteU32(ucred, offsets->UcredUID(), orig_uid_)" in ru,
+          "RestoreUcred 未走 acc.WriteU32(UcredUID)")
+
+    # KernelStructAccessor 新增 SetUcredGroups（第 21 轮）
+    check("SetUcredGroups" in acc_h, "KernelStructAccessor.h 缺 SetUcredGroups")
+    check("KernelStructAccessor::SetUcredGroups(" in acc_cpp,
+          "KernelStructAccessor.cpp 缺 SetUcredGroups 实现")
+
+    # ---- 5. 编译 + 运行 C++ 单测 ----
+    check(TEST_CPP.exists(), "tests/ucred_stealer_accessor_test.cpp 不存在")
+    if TEST_CPP.exists():
+        t = read("tests/ucred_stealer_accessor_test.cpp")
+        check("[ucred_stealer_accessor_test] checks=" in t, "C++ 单测缺统计行")
+        check("SetUseAccessor(false)" in t, "C++ 单测缺回滚开关断言")
+        check("w.km.read_calls == 0" in t, "C++ 单测缺「0 偏移不下发读请求」断言")
+
+        exe = SCRATCH / "ucred_stealer_accessor_test"
+        cmd = [
+            "g++", "-std=c++17", "-O0", "-Wall", "-Wextra",
+            f"-I{ROOT / 'include'}",
+            str(TEST_CPP),
+            str(ROOT / "src/permissions/KernelUcredStealer.cpp"),
+            str(ROOT / "src/permissions/SecuritydFirstPath.cpp"),
+            str(ROOT / "src/kernel/KernelStructAccessor.cpp"),
+            str(ROOT / "src/kernel/XpfPatchfinder.cpp"),
+            str(ROOT / "src/kernel/UserOffsetStore.cpp"),
+            str(ROOT / "src/kernel/VersionSupport.cpp"),
+            str(ROOT / "src/kernel/VersionedOffsetProvider.cpp"),
+            "-ldl", "-o", str(exe),
+        ]
+        r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+        check(r.returncode == 0, f"C++ 单测编译失败: {r.stderr[:400]}")
+        if r.returncode == 0:
+            run = subprocess.run([str(exe)], cwd=ROOT, capture_output=True, text=True)
+            out = run.stdout + run.stderr
+            m2 = re.search(r"\[ucred_stealer_accessor_test\] checks=(\d+) fails=(\d+)", out)
+            check(m2 is not None, "C++ 单测没有输出统计行")
+            if m2:
+                n_checks, n_fails = int(m2.group(1)), int(m2.group(2))
+                print(f"[ucred_stealer_accessor_test] checks={n_checks} fails={n_fails}")
+                check(n_fails == 0, f"C++ 单测失败 {n_fails} 项")
+                check(n_checks >= 48, f"C++ 断言数 {n_checks} < 48")
+
+    print(f"[test_ucred_stealer_accessor] checks={checks} fails={len(fails)}")
+    return 0 if not fails else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
