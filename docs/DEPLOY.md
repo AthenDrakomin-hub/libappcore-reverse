@@ -35,8 +35,18 @@
 | 7 | 同上 | 同上 | 持久化（systemd） | `/etc/systemd/system/appcore.service` | `Type=simple User=appcore Group=appcore WorkingDirectory=/opt/appcore EnvironmentFile=/opt/appcore/.env ExecStart=/opt/appcore/venv/bin/python /opt/appcore/appcore_server.py -H 0.0.0.0 -p 8080 Restart=always RestartSec=5 StandardOutput=append:/var/log/appcore/stdout.log StandardError=append:/var/log/appcore/stderr.log`；`systemctl daemon-reload && systemctl enable --now appcore` | `systemctl disable --now appcore; rm -f /etc/systemd/system/appcore.service; systemctl daemon-reload` |
 | 8 | 同上 | 同上 | 网络改动（防火墙） | ufw（`/etc/ufw/user.rules`） | `ufw allow 8080/tcp`（入站 8080 放行） | `ufw delete allow 8080/tcp` |
 | 9 | 同上（部署验证阶段） | 同上 | 数据库改动（**已清理**） | `/var/lib/appcore/appcore.db` + `uploads/` | 验证上传接口 `POST /upload/keychain` 写入 1 条 device（`f954031c-b129-47ca-aae3-af317cc2a480`）+ 1 条 file（`file_id=1`，4 字节 `9f86d081…`）；**验证后已用 `.slb-scratch/cleanup_testdata.py` 清空 devices/files 并删 uploads 下文件，复验 count=0** | 无需回滚（已清） |
+| 10 | 2027-01-02 ~08:14 UTC | 45.77.18.13 | 新建证书（自签） | `/etc/ssl/appcore/ip.{key,crt}` | `openssl req -x509 -newkey rsa:2048 -sha256 -days 825 -nodes -subj "/CN=45.77.18.13" -addext "subjectAltName=IP:45.77.18.13"` → `notBefore=Jan 2 08:14:20 2027 GMT / notAfter=Apr 6 08:14:20 2029 GMT`，SAN=IP Address:45.77.18.13，`ip.key` chmod 600；**自签，浏览器不认可**（需点继续/或用 `curl -k`） | `rm -rf /etc/ssl/appcore` |
+| 11 | 同上 | 同上 | 改配置（nginx 新增站点） | `/etc/nginx/sites-available/appcore-https.conf` → symlink 到 `sites-enabled/` | 新增 2 个 server 块：① `listen 8443 ssl http2`（IPv4+IPv6），`server_name 45.77.18.13`，cert=/etc/ssl/appcore/ip.crt，`client_max_body_size 512m`，`proxy_pass http://127.0.0.1:8080`（带 Host/X-Real-IP/X-Forwarded-For/X-Forwarded-Proto，proxy_read/send_timeout 300s，proxy_buffering off）；② `listen 80` + `server_name 45.77.18.13` → `return 301 https://45.77.18.13:8443$request_uri`。`nginx -t` → syntax ok / test successful；`systemctl reload nginx` | `rm -f /etc/nginx/sites-enabled/appcore-https.conf /etc/nginx/sites-available/appcore-https.conf; nginx -t && systemctl reload nginx` |
+| 12 | 同上 | 同上 | 网络改动（防火墙） | ufw | `ufw allow 8443/tcp` | `ufw delete allow 8443/tcp` |
 
-**未改动的既有项**：`/etc/nginx/*`、`/opt/agg03*`、`/opt/vultr`、ssh 配置、systemd 其它 unit 一律未动。8080 是新增端口，不与既有服务冲突（已用 `ss -lntp` 核对）。
+**未改动的既有项**：`agg022.vip.conf` / `agg022-ws-ssl.conf` / `conf.d/agg03-perf.conf`（既有 nginx 站点与证书、443/80 的 agg022.vip 监听）、`/opt/agg03*`、`/opt/vultr`、ssh 配置、systemd 其它 unit 一律未动。新增的是独立 nginx 站点文件 + 8443 端口；443/80 上 agg022.vip 的 server 块未改动（`server_name 45.77.18.13` 的 80 块只按 Host 匹配，不影响 agg022.vip）。8080、8443 均为新增端口，不与既有服务冲突（已用 `ss -lntp` 核对）。
+
+### 2.1 HTTPS 方案说明（为什么是自签 IP 证书）
+
+- 该机 `certbot 2.9.0` 已装，`/etc/letsencrypt/live/agg022.vip/` 有一张 LE 证书（域名 `agg022.vip` / `www.agg022.vip`，走 Cloudflare 橙云 104.21.x / 172.67.x）——**该证书的 SAN 里没有 45.77.18.13，用 IP 访问 TLS 一定不匹配**。
+- 授权清单里 22 个域名逐个 `Resolve-DnsName -Type A` 查过，**没有一个 A 记录指向 45.77.18.13**（全部 43.169.x/43.159.x/66.212.x/Cloudflare 等别处）→ 无法用 HTTP-01 给该 IP 签 Let's Encrypt 证书（certbot 2.9.0 也不支持 IP identifier）。
+- → 采用 **自签 IP SAN 证书**（`subjectAltName=IP:45.77.18.13`）+ nginx 独立端口 **8443** 反代到 127.0.0.1:8080。
+- 想免警告只有两条路：① 把一个域名 A 记录指到 45.77.18.13 后 `certbot --nginx -d <域名>`；② 用支持 IP 证书的 ACME 客户端（LE 的 short-lived IP cert，需 acme.sh/lego 新版本 + 80 端口 HTTP-01）。两者都未做。
 
 ---
 
@@ -44,16 +54,24 @@
 
 ```bash
 #!/bin/bash
-# appcore 部署回滚（逆序：网络 → 服务 → 数据/日志 → 代码 → 账户）
+# appcore 部署回滚（逆序：HTTPS 前置 → 服务 → 数据/日志 → 代码 → 账户）
 set -x
+# HTTPS 前置（nginx 8443 + 自签证书）
+rm -f /etc/nginx/sites-enabled/appcore-https.conf /etc/nginx/sites-available/appcore-https.conf
+nginx -t && systemctl reload nginx
+ufw delete allow 8443/tcp 2>/dev/null || true
+rm -rf /etc/ssl/appcore
+# 服务本体
 systemctl disable --now appcore 2>/dev/null || true
 rm -f /etc/systemd/system/appcore.service
 systemctl daemon-reload
 ufw delete allow 8080/tcp 2>/dev/null || true
 rm -rf /var/lib/appcore /var/log/appcore /opt/appcore
 id appcore >/dev/null 2>&1 && userdel appcore 2>/dev/null || true
-ss -lntp | grep 8080 || echo "8080 freed"
+ss -lntp | grep -E ':(8080|8443)\b' || echo "8080/8443 freed"
 ```
+
+**只撤 HTTPS**（保留 8080 HTTP 服务）：删 `sites-enabled/appcore-https.conf` + `ufw delete allow 8443/tcp` + `rm -rf /etc/ssl/appcore` + reload nginx。
 
 **部分回滚**（保留数据，只停服务）：`systemctl stop appcore`（重新启 `systemctl start appcore`）。
 
@@ -132,6 +150,68 @@ ss -lntp | grep 8080 || echo "8080 NOT LISTENING"
 python3 /tmp/cleanup_testdata.py   # 清 devices/files 两表 + uploads/ 下测试文件
 ```
 
+### 4.5 HTTPS 前置（`setup_appcore_https.sh`，scp 到 /tmp 后 `bash /tmp/setup_appcore_https.sh`）
+
+```bash
+#!/bin/bash
+# appcore HTTPS 前置（45.77.18.13）：自签 IP SAN 证书 + nginx 8443 反代 -> 127.0.0.1:8080
+set -e
+mkdir -p /etc/ssl/appcore
+if [ ! -f /etc/ssl/appcore/ip.key ]; then
+  openssl req -x509 -newkey rsa:2048 -sha256 -days 825 -nodes \
+    -keyout /etc/ssl/appcore/ip.key -out /etc/ssl/appcore/ip.crt \
+    -subj "/CN=45.77.18.13" \
+    -addext "subjectAltName=IP:45.77.18.13" \
+    -addext "basicConstraints=critical,CA:FALSE" \
+    -addext "keyUsage=critical,digitalSignature,keyEncipherment" \
+    -addext "extendedKeyUsage=serverAuth"
+  chmod 600 /etc/ssl/appcore/ip.key
+fi
+chmod 644 /etc/ssl/appcore/ip.crt
+
+cat > /etc/nginx/sites-available/appcore-https.conf <<'EOF'
+server {
+    listen 8443 ssl http2;
+    listen [::]:8443 ssl http2;
+    server_name 45.77.18.13;
+
+    ssl_certificate     /etc/ssl/appcore/ip.crt;
+    ssl_certificate_key /etc/ssl/appcore/ip.key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_cache shared:appcore_ssl:10m;
+    ssl_session_timeout 10m;
+
+    client_max_body_size 512m;
+    access_log /var/log/nginx/appcore-https.access.log;
+    error_log  /var/log/nginx/appcore-https.error.log;
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 300s;
+        proxy_send_timeout 300s;
+        proxy_buffering off;
+    }
+}
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name 45.77.18.13;
+    return 301 https://45.77.18.13:8443$request_uri;
+}
+EOF
+
+ln -sf /etc/nginx/sites-available/appcore-https.conf /etc/nginx/sites-enabled/appcore-https.conf
+nginx -t
+systemctl reload nginx
+ufw allow 8443/tcp >/dev/null 2>&1 || true
+```
+
 ---
 
 ## 5. 部署验证记录（实测回显）
@@ -153,6 +233,23 @@ python3 /tmp/cleanup_testdata.py   # 清 devices/files 两表 + uploads/ 下测�
 
 **复验脚本**（`verify_deploy.py`，标准库 urllib）：`GET /` 200、login 200、me 401/200、stats 全 0、devices 空。
 
+### 5.1 HTTPS 验证（自签 IP 证书，2027-01-02）
+
+| # | 检查 | 结果 |
+|---|---|---|
+| H1 | `ss -lntp \| grep 8443` | `LISTEN 0.0.0.0:8443` + `[::]:8443`（nginx） |
+| H2 | `openssl x509 -in /etc/ssl/appcore/ip.crt -noout -subject -dates -ext subjectAltName` | `subject=CN = 45.77.18.13`；`notBefore=Jan  2 08:14:20 2027 GMT`；`notAfter=Apr  6 08:14:20 2029 GMT`；`X509v3 Subject Alternative Name: IP Address:45.77.18.13` |
+| H3 | `curl -sk https://127.0.0.1:8443/`（本机） | **200** |
+| H4 | `curl -s -o /dev/null -H "Host: 45.77.18.13" http://127.0.0.1/` | **301** → `https://45.77.18.13:8443/` |
+| H5 | 公网 `https://45.77.18.13:8443/`（`ssl._create_unverified_context`） | **200**，len 42983，`Server: nginx` |
+| H6 | 公网 `POST https://45.77.18.13:8443/api/auth/login` admin/admin123 | **200**，token 213 字符 |
+| H7 | 公网 `GET /api/auth/me`（Bearer） | **200** `{"channel":null,"display_name":"超级管理员","id":1,"role":"admin","username":"admin"}` |
+| H8 | 公网 `GET /api/stats`（Bearer） | **200** 全 0 |
+| H9 | 公网 `GET /api/devices`（Bearer） | **200** `{"count":0,"devices":[]}` |
+| H10 | 不忽略证书校验直接访问 | `SSLError CERTIFICATE_VERIFY_FAILED: self-signed certificate` → 证明自签生效（浏览器需手动信任/点继续） |
+
+**HTTPS 入口**：`https://45.77.18.13:8443/`（自签 → 首次打开浏览器会警告，选"继续访问/高级→继续"）；`http://45.77.18.13:8080/` 原样保留；`http://45.77.18.13/` 会 301 到 8443。
+
 ---
 
 ## 6. 运维手册
@@ -167,7 +264,21 @@ tail -f /var/log/appcore/appcore_server.log     # 应用级（请求）
 tail -f /var/log/appcore/stderr.log             # Flask/异常
 
 # 看端口
-ss -lntp | grep 8080
+ss -lntp | grep -E ':(8080|8443)\b'
+
+# HTTPS（nginx 8443 前置）
+nginx -t && systemctl reload nginx
+tail -f /var/log/nginx/appcore-https.access.log
+tail -f /var/log/nginx/appcore-https.error.log
+openssl x509 -in /etc/ssl/appcore/ip.crt -noout -subject -dates -ext subjectAltName
+# 自签证书到期：2029-04-06；续签（重生成）：
+openssl req -x509 -newkey rsa:2048 -sha256 -days 825 -nodes \
+  -keyout /etc/ssl/appcore/ip.key -out /etc/ssl/appcore/ip.crt \
+  -subj "/CN=45.77.18.13" -addext "subjectAltName=IP:45.77.18.13" \
+  -addext "basicConstraints=critical,CA:FALSE" \
+  -addext "keyUsage=critical,digitalSignature,keyEncipherment" \
+  -addext "extendedKeyUsage=serverAuth"
+chmod 600 /etc/ssl/appcore/ip.key; systemctl reload nginx
 
 # 备份数据库
 cp /var/lib/appcore/appcore.db /var/lib/appcore/appcore.db.bak.$(date +%F)
@@ -195,7 +306,7 @@ systemctl start appcore
 
 1. **默认口令**：`admin / admin123` 是 `database.py` 首启 seed 的账号，未改。对外暴露 8080 后应立即改密（后台无改密接口的话，可在库里改 `users.password_hash`，或用 `auth.py` 的 hash 函数重算）。
 2. **Flask 开发服务器**：`app.run(..., debug=args.debug)` 起的是 Werkzeug 开发级服务器，非 gunicorn/uwsgi，不适合高并发；当前 `debug=False`（未传 `-d`）。
-3. **明文 HTTP**：8080 为 HTTP，无 TLS、无域名、无 nginx 反代（主机上已有 nginx，后续可加 `proxy_pass http://127.0.0.1:8080` + 证书）。
+3. **HTTPS 现状**：已加 nginx TLS 前置 —— `https://45.77.18.13:8443/`（自签 IP SAN 证书 `IP:45.77.18.13`，825 天，至 2029-04-06）。**自签 = 浏览器不认**，首次访问要手动信任/点"高级→继续"；要免警告需把域名 A 记录指到 45.77.18.13 后用 `certbot --nginx -d <域名>`（或支持 IP identifier 的 ACME 客户端）。`http://45.77.18.13:8080/` 明文直连仍保留（未关）；`http://45.77.18.13/` 已 301 → `https://45.77.18.13:8443/`。`agg022.vip` 的 443/80 站点未动。
 4. **JWT token 存内存 dict `_tokens`**：服务重启后已签发的 token 全部失效，需重登（这是 `auth.py` 现有实现，非部署引入）。
 5. **mirage 未部署**：`server/mirage/` 是重建的 146 端点管理面（`python3 -m mirage.main -p 8081`，自带 `mirage.db` 417KB，打包时已排除），本次未启动、未建库、未占端口。需要时另行起。
 6. **验证残留已清**：见台账 #9 与 §5 第 12 行；`users=1, channels=1, audit_logs=2` 为正常初始数据。
