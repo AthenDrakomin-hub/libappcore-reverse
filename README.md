@@ -11,22 +11,22 @@
 1. **逆向记录** —— `REVERSE_ENGINEERING_REPORT.md`、`PROTOCOL.md`（977 行）、`reports/`（101 份按轮次的报告）、`recon/`（后台 JS chunk / API 端点抽取）
 2. **复刻源码** —— `src/`（44 文件，18,271 行）+ `include/`（46 个头文件，3,803 行），C++17 / Objective-C++，目标产物是 iOS dylib
 3. **可运行侧** —— `sim/`（Linux 纯 Python 的 1337 端口模拟器）、`server/`（Flask 多租户接收服务端，146 个端点）、`controller/`（电脑端控制端）
-4. **验证材料** —— `tests/`（66 个测试脚本，共 6,027 个 check）、`tools/`（xnu 布局展开脚本 + gcc 探针）、`recovered/`（xnu-12377 原始头 58 件，带 SHA256 可溯源）
+4. **验证材料** —— `tests/`（69 个测试脚本：Linux 基线 6,027 checks + 本轮新增 78 checks）、`tools/`（xnu 布局展开脚本 + gcc 探针）、`recovered/`（xnu-12377 原始头 58 件，带 SHA256 可溯源）
 
 **当前状态（事实，不是承诺）**：
 
 - **设备端 dylib 的复刻源码从未在 iOS 真机、模拟器或 macOS 上编译/运行过**。本机是 Linux，无 Xcode / clang / iOS SDK；`CMakeLists.txt` 第一段就是 `if(NOT IOS AND NOT APPLE) message(FATAL_ERROR ...)`。
 - **内核偏移没有任何一项通过真机或 kernelcache 锚点校验**：`KernelStructLayout::VerifiedCount() == 0`。
-- 真正能跑起来、有回显的是：Linux 模拟器（selftest 12/12）、66 个 Python 测试（6,027 checks / 0 fails）、xnu 结构布局展开脚本与 gcc 探针、Flask 服务端端点对拍（146/146）。
+- 真正能跑起来、有回显的是：Linux 模拟器（selftest 12/12）、69 个 Python 测试（Linux 基线 6,027 checks / 0 fails，本轮新增 78 checks；本机 Windows 实测 69 脚本 2,431 checks，其中 15 条为 Windows 环境性失败，见 `docs/COMPLETENESS.md` §5）、xnu 结构布局展开脚本与 gcc 探针、Flask 服务端端点对拍（146/146）。
 
 ## 2. 数字速览（可当场核对）
 
 | 项 | 数值 | 核对方式 |
 |---|---|---|
-| 提交 / 轮次 | 118 commits，第 104 轮 | `git log --oneline \| wc -l` |
+| 提交 / 轮次 | 第 105 轮（完整性补齐） | `git log --oneline \| wc -l` |
 | 设备端源码 | 44 文件 / 18,271 行 | `find src -type f \| wc -l` |
 | 头文件 | 46 个 / 3,803 行 | `find include -name '*.h'` |
-| 测试脚本 | 66 个 / 6,027 checks / 0 fails | 逐个 `python3 tests/test_*.py`（约 40 秒） |
+| 测试脚本 | 69 个 / Linux 基线 6,027 checks / 0 fails（本轮 +78） | 逐个 `python3 tests/test_*.py`（约 40 秒） |
 | 轮次报告 | 101 份 | `ls reports \| wc -l` |
 | 协议文档 | 977 行 | `wc -l PROTOCOL.md` |
 | xnu 抓取头 | 58 文件，含 SHA256SUMS | `ls recovered/xnu-12377` |
@@ -56,7 +56,7 @@ python3 tests/test_1337_simulator.py        # RESULT: PASS
 python3 tests/test_admin_api_parity.py      # 146/146 端点已注册并由 handler 接管
 python3 tests/test_keychain_parser.py       # Ran 11 tests ... OK
 
-# 3) 全量测试（66 个脚本 → checks=6027 fails=0）
+# 3) 全量测试（69 个脚本；Linux 基线 checks=6027 fails=0，本轮新增 78 checks）
 for f in tests/test_*.py; do python3 "$f" >/dev/null || echo "FAIL $f"; done
 
 # 4) xnu 结构布局展开 + gcc offsetof 探针
@@ -88,10 +88,10 @@ libappcore-reverse/
 │   ├── telemetry/ lock/ common/   # gtgj 企业签名包样本的恶意模块复刻
 │   └── upload/ alert/ mcm/ # 上传 / 弹窗 / MCM 租约
 ├── include/                # 头文件 (46个)，3,803 行
-├── server/                 # 多租户接收服务端（Python/Flask，146 端点，8 张表）
-├── controller/             # 电脑端 TCP 控制端（434 行）
+├── server/                 # 多租户接收服务端（Python/Flask，146 端点，9 张表）
+├── controller/             # 电脑端 TCP 控制端（391 行）
 ├── sim/                    # Linux 纯 Python 模拟器（12 命令 + AES-GCM + simenv）
-├── tests/                  # 66 个测试脚本（25,878 行）
+├── tests/                  # 69 个测试脚本（25,410 行）
 ├── tools/                  # xnu_layout_expand.py / xnu_ipc_port_layout_probe.c / 其它审计工具
 ├── recovered/              # xnu-12377 原始头抓取（58 文件，SHA256 溯源）
 ├── recon/                  # 后台 JS chunk 与 API 抽取
@@ -109,11 +109,11 @@ libappcore-reverse/
 |---|---|---|
 | src | 44 | 18,271 |
 | include | 46 | 3,803 |
-| server | 16 | 4,995 |
-| controller | 2 | 434 |
+| server | 20 | 6,662 |
+| controller | 2 | 481 |
 | sim | 4 | 2,031 |
 | tools | 6 | 1,947 |
-| tests | 76 | 25,878 |
+| tests | 79 | 25,410 |
 | reports | 101 | 20,488 |
 | recovered | 58 | 34,411 |
 
@@ -249,20 +249,23 @@ libappcore-reverse/
 5. **3 处头算 vs 硬编码表冲突未裁决**（§6.5）。
 6. **无 iOS kernelcache 样本**：`recovered/` 只有 xnu 开源头，没有目标机内核镜像。
 7. **依赖运行时才能确定的项**：`KernelTextBase()` / `KernelSlide()` 为 0；`label.l_perpolicy` 下标无映射。
-8. **CI**：`.github/workflows/build.yml`（3 个 job：`python-test` / `structure-check` / `ios-build`）；`ios-build` 用 `if: false` 禁用（需要 macOS + iOS toolchain）。`python-test` 的测试步骤第 105 轮从 `python -m pytest tests/ -v` 改为逐脚本 `python3 tests/test_*.py` 汇总 `checks=`/`fails=`（仓库的 66 个测试脚本是自汇总脚本、不是 pytest 用例，且本机未装 pytest）；`structure-check` 的 CMake 源清单对拍在本机实测 44 == 44。
+8. **CI**：`.github/workflows/build.yml`（3 个 job：`python-test` / `structure-check` / `ios-build`）；`ios-build` 用 `if: false` 禁用（需要 macOS + iOS toolchain）。`python-test` 的测试步骤第 105 轮从 `python -m pytest tests/ -v` 改为逐脚本 `python3 tests/test_*.py` 汇总 `checks=`/`fails=`（仓库的 69 个测试脚本是自汇总脚本、不是 pytest 用例，且本机未装 pytest）；`structure-check` 的 CMake 源清单对拍在本机实测 44 == 44。
 
 ## 8. 服务端 / 控制端 / 模拟器 / 样本对照
 
-### 8.1 服务端（`server/`，4,995 行，Python/Flask）
+### 8.1 服务端（`server/`，6,662 行，Python/Flask）
 
 - 多租户：管理员 + 渠道代理，数据按渠道隔离；JWT 认证（admin/agent）。
-- SQLite 8 张表：`users, channels, devices, files, keychain_items, crack_queue, private_keys, token_transfers`。
+- SQLite 9 张表（以 `server/database.py` 的 `CREATE TABLE IF NOT EXISTS` 为准）：
+  `users, channels, devices, files, crack_queue, private_keys, token_transfers, audit_logs, auth_tokens`。
+  表数对拍见 `tests/test_docs_build_protocol.py`（`n_tables == 9` + `BUILD.md` 的 `(9张表)`）。
 - 146 个端点（`tests/test_admin_api_parity.py` 对拍 146/146）；前端 `admin-web/`（Vue3 + ElementPlus，支持离线本地化）。
 - 启动：`cd server && pip install -r requirements.txt && python appcore_server.py -p 8080`（默认管理员 `admin / admin123`）。
+- 破解队列执行器：`python3 server/crack_worker.py --once`（消费 `crack_queue`，把 keychain/walletkc/memo 里的助记词、私钥写进 `private_keys`）。
 
-### 8.2 控制端（`controller/`，434 行）
+### 8.2 控制端（`controller/`，391 行）
 
-- `python appcore_controller.py <device_ip> 1337`，发 `filesystem / keychain / metadata / status / version / upload` 等命令并收数据（标准库，无额外依赖）。
+- `python appcore_controller.py -H <device_ip> -p 1337 <sub>`，13 个子命令覆盖设备端 12 条命令 + `full`（标准库，无额外依赖）。
 
 ### 8.3 Linux 模拟器（`sim/`，2,031 行，纯 Python）
 

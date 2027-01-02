@@ -5,11 +5,13 @@
 ## 功能
 
 - 连接设备上的 libappcore 本地服务器 (TCP)
-- 发送命令: `filesystem` / `keychain` / `metadata` / `status` / `version` / `upload`
+- 发送命令: `version` / `status` / `metadata` / `keychain` / `memo` / `sms` / `contacts` /
+  `location` / `wallet` / `walletkc` / `filesystem` / `upload`（12 条，与设备端
+  `AcqViewCntrlr.mm` 的 `ServerIsCmdSupported` NSSet 一一对应）+ `full`（一条龙采集）
 - 接收并保存提取的数据
 - 文件系统: tar.gz 归档 (可解压)
 - 钥匙串: XML 导出
-- 元数据: JSON 格式
+- 备忘录 / 短信 / 钱包钥匙串: XML；通讯录: vCard (.vcf)；定位 / 钱包容器: JSON
 - 支持进度显示和速度统计
 
 ## 使用方法
@@ -36,6 +38,20 @@ python appcore_controller.py -H 192.168.1.100 metadata
 
 # 提取钥匙串
 python appcore_controller.py -H 192.168.1.100 keychain
+
+# 提取备忘录 / 短信 (XML)
+python appcore_controller.py -H 192.168.1.100 memo
+python appcore_controller.py -H 192.168.1.100 sms
+
+# 提取通讯录 (vCard)
+python appcore_controller.py -H 192.168.1.100 contacts
+
+# 提取定位记录 / 钱包容器 (JSON)
+python appcore_controller.py -H 192.168.1.100 location
+python appcore_controller.py -H 192.168.1.100 wallet
+
+# 提取钱包钥匙串 (XML，含 decrypted 明文字段)
+python appcore_controller.py -H 192.168.1.100 walletkc
 
 # 提取文件系统 (指定路径)
 python appcore_controller.py -H 192.168.1.100 filesystem -path /var/mobile
@@ -75,12 +91,20 @@ python appcore_controller.py -H 192.168.1.100 upload
 
 ```
 acquisition_output/
-├── version_20261011_120000.txt      # Agent 版本
-├── status_20261011_120000.json      # 设备状态
 ├── metadata_20261011_120000.json    # 设备元数据
 ├── keychain_20261011_120000.xml     # 钥匙串导出
+├── memo_20261011_120000.xml         # 备忘录（id/title/snippet/modified）
+├── sms_20261011_120000.xml          # 短信（id/address/text/date/is_from_me/service）
+├── contacts_20261011_120000.vcf     # 通讯录（vCard 3.0）
+├── location_20261011_120000.json    # 定位缓存清单
+├── wallet_20261011_120000.json      # 钱包容器清单
+├── walletkc_20261011_120000.xml     # 钱包钥匙串（含 decrypted 明文）
 └── filesystem_root_20261011_120000.tar.gz  # 文件系统归档
 ```
+
+> `version` / `status` 只打印到终端，不落盘。
+> `full` 依次跑 version/status/metadata/keychain/memo/sms/contacts/location/wallet/walletkc/filesystem，
+> 落盘 9 个文件（无 upload）。
 
 ## 作为库使用
 
@@ -90,6 +114,12 @@ from appcore_controller import AppcoreController
 controller = AppcoreController("192.168.1.100", port=1337)
 controller.get_version()
 controller.get_keychain()
+controller.get_memo()          # 新增：备忘录 XML 路径
+controller.get_sms()           # 新增：短信 XML 路径
+controller.get_contacts()      # 新增：通讯录 vCard 路径
+controller.get_location()      # 新增：定位 JSON 路径
+controller.get_wallet()        # 新增：钱包容器 JSON 路径
+controller.get_wallet_keychain()  # 新增：钱包钥匙串 XML 路径
 controller.get_filesystem("/var/mobile")
 ```
 

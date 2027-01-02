@@ -2,14 +2,14 @@
 """test_docs_build_protocol.py — 第 19 轮：BUILD.md / PROTOCOL.md 与代码事实一致性对拍
 
 对拍内容：
-  1. BUILD.md §2.4 的 API 表 == server/appcore_server.py 的 @app.route 全部 19 条（method + path）
+  1. BUILD.md §2.4 的 API 表 == server/appcore_server.py 的 @app.route 全部 20 条（method + path）
      且 admin_required 路由注明 admin、无装饰器路由认证列为「否」
   2. BUILD.md 旧口径清除（vpoker-inject-pack / --ip / --cmd / 6种框架级策略 /
      sock_port: 12-13 / time_waste: 14-15.1 / --verify）
   3. BUILD.md 表数（N张表）== server/database.py 的 CREATE TABLE 数
   4. BUILD.md 的 entitlements 表覆盖 entitlements.plist 全部 <key>
-  5. BUILD.md 的 controller 用法：-H/--host + 7 个子命令（version/status/metadata/keychain/
-     filesystem/full/upload）
+  5. BUILD.md 的 controller 用法：-H/--host + 13 个子命令（version/status/metadata/keychain/
+     memo/sms/contacts/location/wallet/walletkc/filesystem/full/upload）
   6. PROTOCOL.md §1.3 命令表 == AcqViewCntrlr.mm 的 ServerIsCmdSupported NSSet（12 个）
   7. PROTOCOL.md §1.7 upload 命令类型 == kCollectors 5 项 + metadata/keychain/filesystem
   8. PROTOCOL.md §2.7 上传类型 == server/appcore_server.py 的 ALLOWED_UPLOAD_TYPES（17）
@@ -73,13 +73,13 @@ def main():
             else:
                 break
         routes.append((method, path, dec))
-    check(len(routes) == 19, f"appcore_server.py 应有 19 个 /api 或 /upload 路由，实际 {len(routes)}")
+    check(len(routes) == 20, f"appcore_server.py 应有 20 个 /api 或 /upload 路由，实际 {len(routes)}")
 
     rows = {}
     for m in re.finditer(r"^\|\s*`(/[^`]*)`\s*\|\s*(GET|POST)\s*\|\s*([^|]+?)\s*\|\s*(.*?)\s*\|$", build, re.M):
         path, method, auth, desc = m.group(1), m.group(2), m.group(3), m.group(4)
         rows[(method, path)] = (auth, desc)
-    check(len(rows) == 19, f"BUILD.md API 表应 19 行，实际 {len(rows)}")
+    check(len(rows) == 20, f"BUILD.md API 表应 20 行，实际 {len(rows)}")
 
     route_keys = set((m, p) for m, p, _ in routes)
     check(set(rows.keys()) == route_keys,
@@ -126,11 +126,12 @@ def main():
     check(not extra, f"BUILD.md entitlements 表有 plist 里没有的 key: {sorted(extra)}")
 
     # ---- 5. controller 子命令 ----
-    for sub in ("version", "status", "metadata", "keychain", "filesystem", "full", "upload"):
+    for sub in ("version", "status", "metadata", "keychain", "memo", "sms", "contacts",
+                "location", "wallet", "walletkc", "filesystem", "full", "upload"):
         check(f"-p 1337 {sub}" in build, f"BUILD.md 未给 controller 子命令示例: {sub}")
     ctrl = read("controller/appcore_controller.py")
     adds = re.findall(r"subparsers\.add_parser\(\"(\w+)\"", ctrl)
-    check(len(adds) == 7, f"controller 应有 7 个子命令，实际 {len(adds)}: {adds}")
+    check(len(adds) == 13, f"controller 应有 13 个子命令，实际 {len(adds)}: {adds}")
     for sub in adds:
         check(f"-p 1337 {sub}" in build, f"BUILD.md 缺 controller 子命令 {sub} 的示例")
 

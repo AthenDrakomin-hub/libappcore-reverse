@@ -14,7 +14,7 @@
 | 逆向记录 | `REVERSE_ENGINEERING_REPORT.md`、`PROTOCOL.md`（977 行）、`reports/`（101 份轮次报告） |
 | 设备端复刻源码 | `src/`（44 文件 / 18,271 行）+ `include/`（46 头文件 / 3,803 行），C++17 / Objective-C++ |
 | 可运行侧 | `sim/`（Linux 模拟器）、`server/`（Flask 服务端）、`controller/`（控制端） |
-| 验证材料 | `tests/`（66 脚本 / 6,027 checks）、`tools/`、`recovered/`（xnu 头溯源） |
+| 验证材料 | `tests/`（69 脚本 / Linux 基线 6,027 checks + 本轮新增 78）、`tools/`、`recovered/`（xnu 头溯源） |
 
 ## 2. 目录结构
 
@@ -32,12 +32,12 @@ libappcore-reverse/
 │   ├── sample/             样本复刻的 10 个辅助模块
 │   └── telemetry/ lock/ common/  样本恶意模块（上报 / 锁机 / IOC）
 ├── include/        # 与 src/ 对应的 46 个头文件
-├── server/         # Python/Flask 多租户接收服务端（146 端点，8 张表）
+├── server/         # Python/Flask 多租户接收服务端（146 端点，9 张表）
 │   └── mirage/     # 管理面 API 重建（spec/registry/special，146 端点规格）
 ├── controller/     # 电脑端 TCP 控制端（标准库单文件）
 ├── sim/            # Linux 纯 Python 模拟器（12 命令 + AES-GCM + simenv）
 ├── tools/          # xnu 布局展开、gcc 偏移探针、objc 索引/lint
-├── tests/          # 66 个测试脚本 + 若干 C++ 探针
+├── tests/          # 69 个测试脚本 + 若干 C++ 探针
 ├── recovered/      # xnu-12377 原始头（55 件，含 SHA256）+ dylib class-dump 头
 ├── recon/          # 后台 JS chunk 与 API 端点抽取
 ├── samples/        # 样本 gtgj_signed.ipa 及解包产物
@@ -99,8 +99,8 @@ libappcore-reverse/
 
 ### 4.3 服务端 / 控制端 / 模拟器
 
-- **server/**：`appcore_server.py`（701 行核心 API）、`database.py`（8 张表）、`auth.py`（JWT）、`mirage/`（管理面 146 端点规格重建，registry 统一注册 + role 鉴权）。
-- **controller/**：单文件标准库客户端，发命令、收并落盘 tar.gz / XML / JSON。
+- **server/**：`appcore_server.py`（709 行核心 API，20 条路由含 `/api/health`）、`database.py`（9 张表）、`auth.py`（JWT）、`crack_worker.py`（破解队列执行器：消费 `crack_queue` → 抽助记词/私钥 → 写 `private_keys`）、`mirage/`（管理面 146 端点规格重建，registry 统一注册 + role 鉴权）。
+- **controller/**：单文件标准库客户端，13 个子命令覆盖设备端 12 条命令 + `full`，发命令、收并落盘 tar.gz / XML / JSON / vCard。
 - **sim/**：Linux 上复刻 1337 服务端行为，`selftest` 12/12；`aesgcm.py` 纯标准库实现 AES-256/GCM/RFC3394；`simenv.py` 造 notes/sms/AddressBook/keychain 数据；`tron_boundary.py` 只演示到助记词→地址→离线签名边界（样本无链上能力）。
 - **sample 模块**：从 `samples/gtgj_signed.ipa` 复刻的 `DHLockHeartbeat`（远程锁机）、`ATHelperReporter`（指纹上报）、`MediaSyncClient`（媒体同步 + 钱包扫描）、`ThreatIndicators`（IOC 常量）。
 
@@ -108,7 +108,7 @@ libappcore-reverse/
 
 | 能做且已实测 | 不能做（本机无 Xcode / iOS SDK / 设备 / kernelcache） |
 |---|---|
-| sim selftest 12/12、66 测试 6,027 checks 0 fails | 设备端 18k 行源码**从未编译或运行过** |
+| sim selftest 12/12、69 脚本（Linux 基线 6,027 checks 0 fails + 本轮 78 checks） | 设备端 18k 行源码**从未编译或运行过** |
 | 服务端 146/146 端点对拍 | `KernelStructLayout::VerifiedCount() == 0`，无真机锚点 |
 | `xnu_layout_expand.py --check` 10/10 resolved | iOS 17/18/26 偏移全 0，libxpf 字典只覆盖 19 项中 1 项 |
 | gcc offsetof 探针（`ipc_port` =160，`ip_kobject`=0x58） | 13/15 策略只是「框架 + 集成点」 |
@@ -117,4 +117,4 @@ libappcore-reverse/
 
 ## 6. 一句话总结
 
-一个「逆向产物 + 复刻源码 + 可运行验证面」三层齐全的 iOS 数据提取代理端项目：设备端是 18k 行的 ObjC++/C++ 复刻（只做过静态对拍），真正跑得起来的验证面在 Linux 侧（Python 模拟器 + 66 个测试 + Flask 服务端 146 端点对拍）。
+一个「逆向产物 + 复刻源码 + 可运行验证面」三层齐全的 iOS 数据提取代理端项目：设备端是 18k 行的 ObjC++/C++ 复刻（只做过静态对拍），真正跑得起来的验证面在 Linux 侧（Python 模拟器 + 69 个测试 + Flask 服务端 146 端点对拍）；服务端侧的控制端 13 子命令 / 破解执行器 `crack_worker.py` / `/api/health` 已在第 105 轮补齐，缺口清单见 `docs/COMPLETENESS.md`。

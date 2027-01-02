@@ -37,9 +37,12 @@ python appcore_server.py -p 8080
 
 ```
 server/
-├── appcore_server.py    # 主服务器（Flask，多租户 API）
-├── database.py          # SQLite 数据模型（8张表）
+├── appcore_server.py    # 主服务器（Flask，多租户 API，20 条路由）
+├── database.py          # SQLite 数据模型（9张表）
+├── crack_worker.py      # 破解队列执行器（消费 crack_queue → 抽助记词/私钥 → private_keys）
 ├── auth.py              # JWT 认证 + 权限装饰器
+├── gunicorn_conf.py     # gunicorn 配置（仅回环监听）
+├── set_password.py      # 改口令工具（python set_password.py admin）
 ├── requirements.txt     # Python 依赖
 ├── admin-web/
 │   └── index.html       # 代理后台前端（Vue3 + Element Plus，单文件）
@@ -58,6 +61,22 @@ server/
 | private_keys | 私钥信息 |
 | token_transfers | 代币转账记录 |
 | audit_logs | 操作日志 |
+| auth_tokens | 已签发 token 记录（撤销/持久化用） |
+
+## 破解队列执行器
+
+```bash
+python3 server/crack_worker.py --once            # 跑一轮后退出
+python3 server/crack_worker.py --once --limit 5  # 只处理 5 条
+python3 server/crack_worker.py --interval 10     # 常驻，每 10 秒一轮
+python3 server/crack_worker.py --db /path/appcore.db   # 覆盖 DB_PATH
+```
+
+- 队列来源：`crack_queue.status='pending'` ∪ `files.crack_status='pending'` 且 `file_type in ('walletkc','private_key')`（后两类不入队）。
+- 解析对象：`walletkc`（`<decrypted>` 明文）/ `keychain`（`<data>` base64，v7 加密容器只记版本号不解密）/ `memo`（`<notes>` 的 title+snippet）。
+- 抽取：10/12/15/18/21/24 词助记词、64-hex 私钥、TRON/ETH 地址；命中即 `private_keys` 落库（`source` = 文件类型）。
+- 回写：`files.crack_status` / `crack_queue.status`（`update_file_crack`）+ `audit_logs`（`action='crack_worker'`）。
+- 判读：`python3 tests/test_crack_worker.py` → `checks=40 fails=0`。
 
 ## API 接口
 
@@ -67,6 +86,12 @@ server/
 POST /upload/<type>
 Headers: X-OS-Version, X-Bundle-ID, acquisition-id, X-Device-UID, X-Channel-ID
 Body: 二进制数据
+```
+
+### 健康检查（无需认证）
+
+```
+GET  /api/health              → {"status":"ok","service":"libappcore-server","uptime_seconds":N,"time":"..."}
 ```
 
 ### 认证

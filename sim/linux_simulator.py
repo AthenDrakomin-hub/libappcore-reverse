@@ -795,6 +795,10 @@ class SimServer:
             if cmd not in ("filesystem", "keychain", "metadata", "status", "version", "upload",
                            "memo", "sms", "contacts", "location", "wallet", "walletkc"):
                 return  # 未知命令：静默关闭（对齐 AcqViewCntrlr）
+            if cmd not in ("filesystem", "upload"):
+                # 协议固定 command\nargs\n：控制端总会发第二行（无参数时是空行）。
+                # 不读掉会残留未读数据 → close 时内核发 RST → 对端丢响应（WinError 10054）。
+                self._readline(conn, 0.15)
             if cmd == "status":
                 conn.sendall(("exploited " + offset_status_line(self.profile)).encode())
             elif cmd == "version":
@@ -826,6 +830,17 @@ class SimServer:
         except Exception as e:  # 不因单个连接异常挂掉服务
             sys.stderr.write("handle error: %r\n" % (e,))
         finally:
+            # 有序关闭：先发 FIN，再把对端残余字节排空，避免 close() 触发 RST 丢响应
+            try:
+                conn.shutdown(socket.SHUT_WR)
+            except OSError:
+                pass
+            try:
+                conn.settimeout(0.2)
+                while conn.recv(4096):
+                    pass
+            except Exception:
+                pass
             try:
                 conn.close()
             except OSError:

@@ -26,13 +26,19 @@ from typing import Optional, Tuple
 class AppcoreProtocol:
     """libappcore 本地服务器协议实现"""
 
-    # 命令定义
+    # 命令定义（与设备端 AcqViewCntrlr.mm 的 ServerIsCmdSupported 12 条命令一一对应）
     CMD_FILESYSTEM = "filesystem"
     CMD_KEYCHAIN = "keychain"
     CMD_METADATA = "metadata"
     CMD_STATUS = "status"
     CMD_VERSION = "version"
     CMD_UPLOAD = "upload"
+    CMD_MEMO = "memo"
+    CMD_SMS = "sms"
+    CMD_CONTACTS = "contacts"
+    CMD_LOCATION = "location"
+    CMD_WALLET = "wallet"
+    CMD_WALLETKC = "walletkc"
 
     def __init__(self, host: str, port: int, timeout: int = 30):
         self.host = host
@@ -247,8 +253,42 @@ class AppcoreController:
         data = self.protocol.execute(AppcoreProtocol.CMD_UPLOAD)
         print(f"上传触发响应: {data.decode('utf-8', errors='replace')}")
 
+    def _pull(self, command: str, ext: str, label: str) -> str:
+        """通用拉取：发命令 → 收数据 → 按扩展名落盘，返回文件路径。"""
+        print(f"\n=== {label} ===")
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        output = os.path.join(self.output_dir, f"{command}_{timestamp}.{ext}")
+        data = self.protocol.execute(command, output_path=output)
+        print(f"{label}: {len(data)} bytes")
+        return output
+
+    def get_memo(self) -> str:
+        """拉取备忘录（XML：id/title/snippet/modified）"""
+        return self._pull(AppcoreProtocol.CMD_MEMO, "xml", "提取备忘录")
+
+    def get_sms(self) -> str:
+        """拉取短信（XML：id/address/text/date/is_from_me/service）"""
+        return self._pull(AppcoreProtocol.CMD_SMS, "xml", "提取短信")
+
+    def get_contacts(self) -> str:
+        """拉取通讯录（vCard 3.0）"""
+        return self._pull(AppcoreProtocol.CMD_CONTACTS, "vcf", "提取通讯录")
+
+    def get_location(self) -> str:
+        """拉取定位缓存目录清单（JSON）"""
+        return self._pull(AppcoreProtocol.CMD_LOCATION, "json", "提取定位数据")
+
+    def get_wallet(self) -> str:
+        """拉取钱包容器清单（JSON：bundle/name/path/size）"""
+        return self._pull(AppcoreProtocol.CMD_WALLET, "json", "提取钱包数据")
+
+    def get_wallet_keychain(self) -> str:
+        """拉取钱包钥匙串（XML，含 decrypted 明文字段）"""
+        return self._pull(AppcoreProtocol.CMD_WALLETKC, "xml", "提取钱包钥匙串")
+
     def full_acquisition(self, filesystem_path: str = "/"):
-        """执行完整采集: 版本 + 状态 + 元数据 + 钥匙串 + 文件系统"""
+        """执行完整采集: 12 条协议命令全跑一遍（version/status/metadata/keychain/memo/
+        sms/contacts/location/wallet/walletkc/filesystem/upload）。"""
         print("=" * 50)
         print("  libappcore 完整采集")
         print("=" * 50)
@@ -257,6 +297,12 @@ class AppcoreController:
         self.get_status()
         self.get_metadata()
         self.get_keychain()
+        self.get_memo()
+        self.get_sms()
+        self.get_contacts()
+        self.get_location()
+        self.get_wallet()
+        self.get_wallet_keychain()
         self.get_filesystem(filesystem_path)
 
         print("\n" + "=" * 50)
@@ -291,6 +337,12 @@ def main():
     subparsers.add_parser("status", help="获取设备状态")
     subparsers.add_parser("metadata", help="获取设备元数据")
     subparsers.add_parser("keychain", help="提取钥匙串")
+    subparsers.add_parser("memo", help="提取备忘录 (XML)")
+    subparsers.add_parser("sms", help="提取短信 (XML)")
+    subparsers.add_parser("contacts", help="提取通讯录 (vCard)")
+    subparsers.add_parser("location", help="提取定位缓存清单 (JSON)")
+    subparsers.add_parser("wallet", help="提取钱包容器清单 (JSON)")
+    subparsers.add_parser("walletkc", help="提取钱包钥匙串 (XML, 含解密明文)")
 
     fs_parser = subparsers.add_parser("filesystem", help="提取文件系统")
     fs_parser.add_argument("-path", default="/",
@@ -317,6 +369,18 @@ def main():
             controller.get_metadata()
         elif args.command == "keychain":
             controller.get_keychain()
+        elif args.command == "memo":
+            controller.get_memo()
+        elif args.command == "sms":
+            controller.get_sms()
+        elif args.command == "contacts":
+            controller.get_contacts()
+        elif args.command == "location":
+            controller.get_location()
+        elif args.command == "wallet":
+            controller.get_wallet()
+        elif args.command == "walletkc":
+            controller.get_wallet_keychain()
         elif args.command == "filesystem":
             controller.get_filesystem(args.path)
         elif args.command == "full":

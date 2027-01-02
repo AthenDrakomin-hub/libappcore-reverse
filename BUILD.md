@@ -294,11 +294,12 @@ sudo certbot --nginx -d your-domain.com
 
 ### 2.4 服务器 API 接口
 
-下表与 `server/appcore_server.py` 的 `@app.route` 逐条对应（共 19 个 API/上传路由；另有 `/` 与 `/<path:path>` 两个静态页路由）：
+下表与 `server/appcore_server.py` 的 `@app.route` 逐条对应（共 20 个 API/上传路由；另有 `/` 与 `/<path:path>` 两个静态页路由）：
 
 | 接口 | 方法 | 认证 | 说明 |
 |------|------|------|------|
 | `/upload/<upload_type>` | POST | 否 | 上传入口，`upload_type` 取 17 类白名单（见 PROTOCOL §2.7） |
+| `/api/health` | GET | 否 | 存活探针（`status`/`service`/`uptime_seconds`/`time`），不查库、不暴露业务数据 |
 | `/api/auth/login` | POST | 否 | 管理员/渠道登录，返回 `token` |
 | `/api/auth/logout` | POST | 是 | 登出（作废当前 token） |
 | `/api/auth/me` | GET | 是 | 当前登录用户信息 |
@@ -346,7 +347,9 @@ curl -X POST http://your-server:8080/upload/filesystem \
 
 `appcore_controller.py` 是 argparse 子命令式（无交互 REPL）：全局参数 `-H/--host`（必填）、
 `-p/--port`（默认 1337）、`-o/--output`（默认 `acquisition_output`）、`-t/--timeout`（默认 60 秒），
-子命令 7 个：`version` / `status` / `metadata` / `keychain` / `filesystem` / `full` / `upload`。
+子命令 13 个：`version` / `status` / `metadata` / `keychain` / `memo` / `sms` / `contacts` /
+`location` / `wallet` / `walletkc` / `filesystem` / `full` / `upload`。
+前 12 个与设备端 `ServerIsCmdSupported` 的 12 条命令一一对应，`full` 为一条龙采集。
 
 ```bash
 cd libappcore-reverse/controller
@@ -359,6 +362,12 @@ python3 appcore_controller.py -H 192.168.1.100 -p 1337 version
 python3 appcore_controller.py -H 192.168.1.100 -p 1337 status
 python3 appcore_controller.py -H 192.168.1.100 -p 1337 metadata
 python3 appcore_controller.py -H 192.168.1.100 -p 1337 keychain    # 钥匙串 XML
+python3 appcore_controller.py -H 192.168.1.100 -p 1337 memo        # 备忘录 XML
+python3 appcore_controller.py -H 192.168.1.100 -p 1337 sms         # 短信 XML
+python3 appcore_controller.py -H 192.168.1.100 -p 1337 contacts    # 通讯录 vCard
+python3 appcore_controller.py -H 192.168.1.100 -p 1337 location    # 定位记录 JSON
+python3 appcore_controller.py -H 192.168.1.100 -p 1337 wallet      # 钱包容器 JSON
+python3 appcore_controller.py -H 192.168.1.100 -p 1337 walletkc    # 钱包钥匙串（解密后 XML）
 python3 appcore_controller.py -H 192.168.1.100 -p 1337 filesystem  # 可加 -path /
 python3 appcore_controller.py -H 192.168.1.100 -p 1337 full        # 完整采集（全部数据）
 python3 appcore_controller.py -H 192.168.1.100 -p 1337 upload      # 触发设备侧远程上传

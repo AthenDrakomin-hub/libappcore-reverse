@@ -246,6 +246,24 @@ def upload_file(upload_type):
 
 
 # ============================================================================
+# 健康检查（无认证；只回存活信息，不查库、不暴露业务数据）
+# ============================================================================
+
+_START_TS = time.time()
+
+
+@app.route("/api/health", methods=["GET"])
+def api_health():
+    """存活探针：供 nginx upstream 检查 / systemd / 外部监控使用。"""
+    return jsonify({
+        "status": "ok",
+        "service": "libappcore-server",
+        "uptime_seconds": int(time.time() - _START_TS),
+        "time": datetime.now().isoformat(timespec="seconds"),
+    }), 200
+
+
+# ============================================================================
 # 认证 API
 # ============================================================================
 
