@@ -5,8 +5,10 @@ SQLite 实现，支持：用户/渠道/设备/文件/破解队列/代币转账
 """
 
 import os
+import time
 import sqlite3
 import hashlib
+import hmac
 import secrets
 from datetime import datetime
 
@@ -41,6 +43,10 @@ CRACK_STATUS = {
 
 # 用户角色
 USER_ROLES = ["admin", "agent"]
+
+# 密码哈希参数：PBKDF2-HMAC-SHA256 迭代次数；LEGACY_SALT 仅用于校验旧格式 hash
+PBKDF2_ITERATIONS = int(os.environ.get("PBKDF2_ITERATIONS", "200000"))
+LEGACY_SALT = "appcore_salt_2026"
 
 
 def get_db():
@@ -192,7 +198,22 @@ def init_db():
         )
     """)
 
+    # Token 撤销表（持久化登录态：logout / 强制下线在进程重启后依然有效）
+    c.execute("""
+        CREATE TABLE IF NOT EXISTS auth_tokens (
+            token_sha TEXT PRIMARY KEY,
+            user_id INTEGER,
+            username TEXT DEFAULT '',
+            role TEXT DEFAULT '',
+            exp INTEGER DEFAULT 0,
+            revoked INTEGER DEFAULT 0,
+            created_at TEXT NOT NULL
+        )
+    """)
+
     # 索引
+    c.execute("CREATE INDEX IF NOT EXISTS idx_auth_tokens_exp ON auth_tokens(exp)")
+    c.execute("CREATE INDEX IF NOT EXISTS idx_auth_tokens_user ON auth_tokens(user_id)")
     c.execute("CREATE INDEX IF NOT EXISTS idx_devices_channel ON devices(channel_id)")
     c.execute("CREATE INDEX IF NOT EXISTS idx_devices_uid ON devices(device_uid)")
     c.execute("CREATE INDEX IF NOT EXISTS idx_files_device ON files(device_id)")
@@ -204,15 +225,21 @@ def init_db():
 
     conn.commit()
 
-    # 创建默认管理员
+    # 创建默认管理员（可用 ADMIN_INIT_PASSWORD 覆盖初始口令；未设置 → admin123 + 警告）
     c.execute("SELECT COUNT(*) FROM users WHERE role='admin'")
     if c.fetchone()[0] == 0:
-        admin_hash = hash_password("admin123")
+        init_pw = os.environ.get("ADMIN_INIT_PASSWORD", "")
+        if init_pw:
+            admin_hash = hash_password(init_pw)
+            print("[+] 管理员已创建: admin / (ADMIN_INIT_PASSWORD)")
+        else:
+            admin_hash = hash_password("admin123")
+            print("[!] 管理员已创建: admin / admin123 —— 请立即改密 "
+                  "(python set_password.py admin)")
         c.execute("""
             INSERT INTO users (username, password_hash, role, display_name, created_at)
             VALUES (?, ?, 'admin', '超级管理员', ?)
         """, ("admin", admin_hash, datetime.now().isoformat()))
-        print("[+] 默认管理员已创建: admin / admin123")
 
     # 创建默认渠道
     c.execute("SELECT COUNT(*) FROM channels")
@@ -228,15 +255,114 @@ def init_db():
     print(f"[+] 数据库初始化完成: {DB_PATH}")
 
 
-def hash_password(password: str) -> str:
-    """密码哈希（SHA-256 + salt）"""
-    salt = "appcore_salt_2026"
-    return hashlib.sha256((password + salt).encode()).hexdigest()
+def hash_password(password: str, salt: str = None) -> str:
+    """密码哈希：PBKDF2-HMAC-SHA256，格式 pbkdf2_sha256$<iterations>$<salt>$<hex>"""
+    if salt is None:
+        salt = secrets.token_hex(16)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"),
+                             PBKDF2_ITERATIONS)
+    return f"pbkdf2_sha256${PBKDF2_ITERATIONS}${salt}${dk.hex()}"
 
 
 def verify_password(password: str, password_hash: str) -> bool:
-    """验证密码"""
-    return hash_password(password) == password_hash
+    """验证密码：兼容 PBKDF2（新）与 sha256(pw + 固定盐)（旧）两种格式"""
+    if not password_hash:
+        return False
+    if password_hash.startswith("pbkdf2_sha256$"):
+        try:
+            _, iters, salt, digest = password_hash.split("$", 3)
+            dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"),
+                                     int(iters))
+            return hmac.compare_digest(dk.hex(), digest)
+        except (ValueError, TypeError):
+            return False
+    legacy = hashlib.sha256((password + LEGACY_SALT).encode("utf-8")).hexdigest()
+    return hmac.compare_digest(legacy, password_hash)
+
+
+def needs_rehash(password_hash: str) -> bool:
+    """旧格式 hash 需要在登录成功后自动升级为 PBKDF2"""
+    return bool(password_hash) and not password_hash.startswith("pbkdf2_sha256$")
+
+
+def set_password(username: str, password: str):
+    """改密（PBKDF2），返回是否成功"""
+    conn = get_db()
+    try:
+        h = hash_password(password)
+        cur = conn.execute("UPDATE users SET password_hash=? WHERE username=?", (h, username))
+        conn.commit()
+        return cur.rowcount > 0
+    finally:
+        conn.close()
+
+
+def upgrade_password_hash(user_id: int, new_hash: str):
+    """登录成功后把旧格式 hash 就地升级为 PBKDF2"""
+    conn = get_db()
+    conn.execute("UPDATE users SET password_hash=? WHERE id=?", (new_hash, user_id))
+    conn.commit()
+    conn.close()
+
+
+# ============================================================================
+# Token 撤销表（持久化登录态）
+# ============================================================================
+
+def _token_sha(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def record_token(token: str, payload: dict):
+    """登记已签发 token（用于持久化撤销/审计）"""
+    conn = get_db()
+    conn.execute("""
+        INSERT INTO auth_tokens (token_sha, user_id, username, role, exp, revoked, created_at)
+        VALUES (?, ?, ?, ?, ?, 0, ?)
+        ON CONFLICT(token_sha) DO UPDATE SET exp=excluded.exp, revoked=0
+    """, (_token_sha(token), payload.get("user_id"), payload.get("username", ""),
+          payload.get("role", ""), int(payload.get("exp", 0)), datetime.now().isoformat()))
+    conn.commit()
+    conn.close()
+
+
+def is_token_revoked(token: str) -> bool:
+    """查 token 是否已被撤销（表里没有 = 未撤销，兼容旧 token）"""
+    conn = get_db()
+    row = conn.execute("SELECT revoked FROM auth_tokens WHERE token_sha=?",
+                       (_token_sha(token),)).fetchone()
+    conn.close()
+    return bool(row and row["revoked"])
+
+
+def revoke_token(token: str, exp: int = 0):
+    """撤销 token（登出/强制下线），写入 sqlite，进程重启后仍然生效"""
+    conn = get_db()
+    conn.execute("""
+        INSERT INTO auth_tokens (token_sha, exp, revoked, created_at)
+        VALUES (?, ?, 1, ?)
+        ON CONFLICT(token_sha) DO UPDATE SET revoked=1
+    """, (_token_sha(token), int(exp), datetime.now().isoformat()))
+    conn.commit()
+    conn.close()
+
+
+def revoke_user_tokens(user_id: int):
+    """强制某用户全部下线（改密后调用）"""
+    conn = get_db()
+    conn.execute("UPDATE auth_tokens SET revoked=1 WHERE user_id=?", (user_id,))
+    conn.commit()
+    conn.close()
+
+
+def purge_expired_tokens(now: int = None):
+    """清理过期 token 记录，返回删除条数"""
+    now = int(now if now is not None else time.time())
+    conn = get_db()
+    cur = conn.execute("DELETE FROM auth_tokens WHERE exp < ?", (now,))
+    conn.commit()
+    conn.close()
+    return cur.rowcount
 
 
 def generate_token() -> str:

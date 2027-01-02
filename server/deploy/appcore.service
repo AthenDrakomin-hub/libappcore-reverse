@@ -1,0 +1,30 @@
+[Unit]
+Description=appcore remote upload server (gunicorn on 127.0.0.1:8080)
+After=network.target
+Wants=network.target
+
+[Service]
+Type=simple
+User=appcore
+Group=appcore
+WorkingDirectory=/opt/appcore
+EnvironmentFile=/opt/appcore/.env
+# gunicorn（gthread 1 worker × 8 线程），只绑 127.0.0.1:8080，由 nginx 8443 反代
+ExecStart=/opt/appcore/venv/bin/gunicorn -c /opt/appcore/gunicorn_conf.py appcore_server:app
+Restart=always
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=35
+
+# 最小权限加固
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/var/lib/appcore /var/log/appcore
+
+StandardOutput=append:/var/log/appcore/stdout.log
+StandardError=append:/var/log/appcore/stderr.log
+
+[Install]
+WantedBy=multi-user.target

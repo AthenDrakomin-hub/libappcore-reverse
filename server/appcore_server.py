@@ -56,6 +56,16 @@ logger = logging.getLogger("appcore_server")
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = MAX_CONTENT_LENGTH
 
+# 反向代理支持：nginx 反代时用 X-Forwarded-For / X-Forwarded-Proto 还原真实客户端 IP 与 scheme
+# （audit_logs 的 ip 字段、rate limit 的 key、HSTS 判断都依赖它）
+# 只在「前面有 nginx/反代且后端只监听 127.0.0.1」时启用；直连公网时设 TRUST_PROXY=0
+if os.environ.get("TRUST_PROXY", "1") == "1":
+    try:
+        from werkzeug.middleware.proxy_fix import ProxyFix
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=0, x_port=0)
+    except ImportError:
+        pass
+
 # ============================================================================
 # 安全加固
 # ============================================================================

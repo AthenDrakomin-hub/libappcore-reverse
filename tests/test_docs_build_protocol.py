@@ -113,7 +113,7 @@ def main():
     if mt:
         check(int(mt.group(1)) == n_tables,
               f"BUILD.md 表数 {mt.group(1)} != database.py CREATE TABLE 数 {n_tables}")
-    check(n_tables == 8, f"database.py CREATE TABLE 应 8 张，实际 {n_tables}")
+    check(n_tables == 9, f"database.py CREATE TABLE 应 9 张，实际 {n_tables}")
 
     # ---- 4. entitlements 表覆盖 plist 全 key ----
     ent_keys = set(re.findall(r"<key>([^<]+)</key>", ents))

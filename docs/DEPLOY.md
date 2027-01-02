@@ -6,6 +6,32 @@
 
 ---
 
+## 0. 2027-01-02 回滚：`45.77.18.13` 上 appcore 全部改动已撤销（当前状态）
+
+**原因**：该主机还跑着别的项目，用户要求不要占用 → 按台账 #13→#1 逆序回滚，只删自己那份文件，不动既有站点。
+
+**回滚脚本**（`.slb-scratch/rollback_appcore.sh`，`scp` 到 `/tmp` 后 `bash /tmp/rollback_appcore.sh`），回滚后实测回显：
+
+| 步骤 | 动作 | 回滚后回显（原文） |
+|---|---|---|
+| #13/#11 | 删 `/etc/nginx/sites-enabled/appcore-https.conf` + `sites-available/appcore-https.conf`，`nginx -t` → reload | `nginx: configuration file /etc/nginx/nginx.conf test is successful` |
+| #12 | `ufw delete allow 8443/tcp` | `Rule deleted` / `Rule deleted (v6)` |
+| #10 | `rm -rf /etc/ssl/appcore` | `ls: cannot access '/etc/ssl/appcore': No such file or directory` |
+| #7 | `systemctl disable --now appcore`；`rm /etc/systemd/system/appcore.service`；`daemon-reload` | `systemctl is-active appcore` → `inactive` |
+| #8 | `ufw delete allow 8080/tcp` | `Rule deleted` / `Rule deleted (v6)` |
+| #2–#6 | `pkill -u appcore`；`rm -rf /opt/appcore /var/lib/appcore /var/log/appcore` | 三条 `No such file or directory` |
+| #1 | `userdel appcore`（+ `groupdel`） | `id: 'appcore': no such user` |
+| /tmp | 删 `deploy_appcore.sh`、`server_deploy.tar.gz`、`cleanup_testdata.py`、`verify_*.py`、`setup_appcore_https*.sh`、`login_admin.json` | 已删（其它项目的 `/tmp/r46_verify_*.py` 未动） |
+| 端口 | — | `8080/8443 freed` |
+| 原站点 | 未触碰 | `nginx active`；`LISTEN 0.0.0.0:443`、`0.0.0.0:80`、`127.0.0.1:8900` 在听；`agg022.vip`（Host+SNI 打本机）`443` → **200**、`80` → **301**、`127.0.0.1:8900` → **200** |
+
+**回滚后主机状态 = 部署前**：既有 nginx 站点（`agg022.vip.conf` / `agg022-ws-ssl.conf` / `conf.d/agg03-perf.conf`）、`/opt/agg03*`、`agg03*.service`、certbot 证书全部原样；`8080/8443` 与两条 ufw 放行规则不再存在。
+
+**下文 §1–§7 保留为 2027-01-02 首次部署的历史记录**（数字/回显均为当时原文）；
+**新机部署一律走 §8 的 `server/deploy/install_appcore.sh`**（已修掉本轮暴露的问题，不重复踩坑）。
+
+---
+
 ## 1. 目标主机与环境
 
 | 项 | 值 |
@@ -424,3 +450,50 @@ systemctl start appcore
 5. **mirage 未部署**：`server/mirage/` 是重建的 146 端点管理面（`python3 -m mirage.main -p 8081`，自带 `mirage.db` 417KB，打包时已排除），本次未启动、未建库、未占端口。需要时另行起。
 6. **验证残留已清**：见台账 #9 与 §5 第 12 行；`users=1, channels=1, audit_logs=2` 为正常初始数据。
 7. **未入库的脚手架**：`.slb-scratch/deploy_appcore.sh`、`server_deploy.tar.gz`、`cleanup_testdata.py`、`verify_deploy.py`、`login_admin.json` 都在 `.slb-scratch/`（临时目录，72h 清理），本文件已把脚本内容完整抄录，可据此重建。
+
+> 以上 1–7 是**首次部署时**的事实记录。1/2/3(8080 部分)/4 已在 §8 的新方案里修掉（代码已提交，等新机部署）。
+
+---
+
+## 8. 新机部署方案（2027-01-02 修订）
+
+**一条命令**（新主机，源码解包到 `/root/server` 后）：
+
+```bash
+bash /root/server/deploy/install_appcore.sh 8443 <PUBLIC_HOST> [DOMAIN]
+#   HTTPS_PORT 默认 8443；PUBLIC_HOST 缺省自动取公网 IP；DOMAIN 可选（/etc/letsencrypt/live/<DOMAIN>/ 存在才用）
+```
+
+脚本红线（专为「主机上还有别的项目」）：8080 只绑 `127.0.0.1`、ufw 不放 8080；nginx 只新建
+`/etc/nginx/sites-available/appcore-https.conf` 一个文件，`nginx -t` 失败立即删文件退出（不 reload）；
+HTTPS 端口被占用直接退出；不动既有 nginx 站点 / systemd unit / certbot 证书。
+
+### 8.1 §7 遗留项 → 修法对照
+
+| §7 项 | 修法 | 文件 |
+|---|---|---|
+| 1 默认口令 `admin/admin123` | `init_db` 支持 `ADMIN_INIT_PASSWORD`；上线首件事 `set_password.py admin --revoke-tokens`（生成 24 位随机强口令，PBKDF2 入库） | `server/database.py`、`server/set_password.py` |
+| 2 Flask 开发服务器 | gunicorn（`gthread`，1 worker × 8 线程，`timeout 300`，`max_requests 2000±200`），**只绑 `127.0.0.1:8080`** | `server/gunicorn_conf.py`、`server/deploy/appcore.service` |
+| 4 token 存内存 `_tokens` | 撤销表 `auth_tokens(token_sha, user_id, username, role, exp, revoked, created_at)` 落 sqlite；`logout`/`revoke_user_tokens` 写 revoked=1，**进程重启后仍失效**；校验仍是 HMAC 签名 + exp | `server/auth.py`、`server/database.py` |
+| 3 8080 明文公网暴露 / 无 HSTS | 8080 不再 `ufw allow`、只绑回环；唯一入口 nginx 8443；nginx server 块加 `Strict-Transport-Security`；`ProxyFix(x_for=1,x_proto=1)` → `request.is_secure` 正确（应用层也能加 HSTS） | `server/deploy/install_appcore.sh`、`server/appcore_server.py` |
+| 口令哈希 `sha256(pw+固定盐)` | PBKDF2-HMAC-SHA256（200,000 迭代 + 16 字节随机盐，`pbkdf2_sha256$iter$salt$hex`）；旧格式 `verify_password` 仍可验证，登录成功后 `needs_rehash→upgrade_password_hash` 自动升级 | `server/database.py`、`server/auth.py` |
+| `audit_logs.ip` 全是 127.0.0.1 | `ProxyFix(x_for=1, x_proto=1)`（`TRUST_PROXY=1` 默认开，`0` 关闭）；nginx 侧 `X-Forwarded-For $proxy_add_x_forwarded_for` + `X-Forwarded-Proto $scheme` | `server/appcore_server.py` |
+| 证书续签 | 自签证书 825 天；certbot 存在时写 `/etc/letsencrypt/renewal-hooks/deploy/99-appcore-nginx-reload.sh`（`systemctl reload nginx`） | `server/deploy/install_appcore.sh` |
+| 新表导致文档断言 | BUILD.md「8张表」→「9张表」，`tests/test_docs_build_protocol.py` 同步 `n_tables == 9` | `BUILD.md`、`tests/test_docs_build_protocol.py` |
+
+### 8.2 回归测试（本机 Windows，miniconda Python 3.13 + flask 3.1.3）
+
+```
+tests/test_server_auth_hardening.py   checks=30 fails=0
+  - PBKDF2 哈希 / 旧格式兼容 / needs_rehash
+  - create_token → verify → logout → verify None；子进程（模拟重启）仍 None
+  - Flask test_client：无 token 401、admin/admin123 登录 200、me 200、logout 200、登出后 401
+  - X-Forwarded-For 203.0.113.9 → audit_logs.ip 记录为该值；X-Forwarded-Proto=https → 带 HSTS，明文不带
+  - 旧格式 hash 登录后自动升级 PBKDF2
+  - set_password / revoke_user_tokens 生效
+  - ADMIN_INIT_PASSWORD 子进程新库生效；set_password.py CLI 输出 NEW_PASSWORD=
+tests/test_docs_build_protocol.py    checks=78 fails=0
+```
+
+> 全量 67 个 `tests/test_*.py` 在本机 Windows 跑有 59 个环境性失败（`WinError 193` 尝试执行 ELF、clang 缺 `mode_t`、`dlfcn.h` 不存在 —— 全是 Windows 跑不了 Linux/macOS 目标测试的老问题，与本次改动无关；`test_docs_build_protocol.py` 的 2 条 FAIL 是本轮新增 `auth_tokens` 表引起，已修成 9 张表并复跑通过）。
+

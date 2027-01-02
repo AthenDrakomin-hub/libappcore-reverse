@@ -20,8 +20,8 @@ import database
 JWT_SECRET = os.environ.get("JWT_SECRET", "appcore_jwt_secret_2026_change_me")
 JWT_EXPIRE = int(os.environ.get("JWT_EXPIRE", "86400"))  # 24小时
 
-# 内存 Token 存储（生产可用 Redis）
-_tokens = {}
+# Token 撤销持久化：撤销记录落 sqlite（database.auth_tokens），进程重启后仍生效。
+# 校验本身仍是无状态的（HMAC 签名 + exp），撤销表只回答「这枚 token 是否已被登出/强制下线」。
 
 
 def _b64encode(data: bytes) -> str:
@@ -58,20 +58,13 @@ def create_token(user_id: int, username: str, role: str, channel_id=None) -> str
     signature_b64 = _b64encode(signature)
 
     token = f"{header_b64}.{payload_b64}.{signature_b64}"
-    _tokens[token] = payload
+    # 登记到 sqlite（撤销/审计用），进程重启后登出依然有效
+    database.record_token(token, payload)
     return token
 
 
 def verify_token(token: str) -> dict:
-    """验证 JWT Token，返回 payload 或 None"""
-    if token in _tokens:
-        payload = _tokens[token]
-        if payload.get("exp", 0) > time.time():
-            return payload
-        else:
-            del _tokens[token]
-            return None
-
+    """验证 JWT Token（HMAC 签名 + exp + sqlite 撤销表），返回 payload 或 None"""
     try:
         parts = token.split(".")
         if len(parts) != 3:
@@ -84,14 +77,17 @@ def verify_token(token: str) -> dict:
             hashlib.sha256
         ).digest()
 
-        if _b64decode(signature_b64) != expected_sig:
+        if not hmac.compare_digest(_b64decode(signature_b64), expected_sig):
             return None
 
         payload = json.loads(_b64decode(payload_b64))
         if payload.get("exp", 0) < time.time():
             return None
 
-        _tokens[token] = payload
+        # 已被登出/强制下线 → 拒绝（撤销记录持久化在 sqlite，重启不复活）
+        if database.is_token_revoked(token):
+            return None
+
         return payload
     except Exception:
         return None
@@ -155,6 +151,10 @@ def authenticate(username: str, password: str):
     if not database.verify_password(password, user["password_hash"]):
         return None, "密码错误"
 
+    # 旧格式 hash（sha256(pw+固定盐)）→ 登录成功后自动升级为 PBKDF2
+    if database.needs_rehash(user["password_hash"]):
+        database.upgrade_password_hash(user["id"], database.hash_password(password))
+
     # 更新登录时间
     database.update_user_login(user["id"])
 
@@ -177,8 +177,14 @@ def authenticate(username: str, password: str):
 
 
 def logout(token: str):
-    """登出（使 Token 失效）"""
-    if token in _tokens:
-        del _tokens[token]
-        return True
-    return False
+    """登出（使 Token 失效）—— 撤销记录落 sqlite，进程重启后仍生效"""
+    exp = 0
+    try:
+        parts = token.split(".")
+        if len(parts) == 3:
+            payload = json.loads(_b64decode(parts[1]))
+            exp = int(payload.get("exp", 0))
+    except Exception:
+        exp = 0
+    database.revoke_token(token, exp)
+    return True
