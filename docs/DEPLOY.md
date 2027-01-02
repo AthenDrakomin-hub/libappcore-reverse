@@ -38,6 +38,7 @@
 | 10 | 2027-01-02 ~08:14 UTC | 45.77.18.13 | 新建证书（自签） | `/etc/ssl/appcore/ip.{key,crt}` | `openssl req -x509 -newkey rsa:2048 -sha256 -days 825 -nodes -subj "/CN=45.77.18.13" -addext "subjectAltName=IP:45.77.18.13"` → `notBefore=Jan 2 08:14:20 2027 GMT / notAfter=Apr 6 08:14:20 2029 GMT`，SAN=IP Address:45.77.18.13，`ip.key` chmod 600；**自签，浏览器不认可**（需点继续/或用 `curl -k`） | `rm -rf /etc/ssl/appcore` |
 | 11 | 同上 | 同上 | 改配置（nginx 新增站点） | `/etc/nginx/sites-available/appcore-https.conf` → symlink 到 `sites-enabled/` | 新增 2 个 server 块：① `listen 8443 ssl http2`（IPv4+IPv6），`server_name 45.77.18.13`，cert=/etc/ssl/appcore/ip.crt，`client_max_body_size 512m`，`proxy_pass http://127.0.0.1:8080`（带 Host/X-Real-IP/X-Forwarded-For/X-Forwarded-Proto，proxy_read/send_timeout 300s，proxy_buffering off）；② `listen 80` + `server_name 45.77.18.13` → `return 301 https://45.77.18.13:8443$request_uri`。`nginx -t` → syntax ok / test successful；`systemctl reload nginx` | `rm -f /etc/nginx/sites-enabled/appcore-https.conf /etc/nginx/sites-available/appcore-https.conf; nginx -t && systemctl reload nginx` |
 | 12 | 同上 | 同上 | 网络改动（防火墙） | ufw | `ufw allow 8443/tcp` | `ufw delete allow 8443/tcp` |
+| 13 | 2027-01-02 ~08:2x UTC | 45.77.18.13 | 改配置（nginx 8443 加域名 SNI 块） | `/etc/nginx/sites-available/appcore-https.conf`（重写，仍是同一个文件） | 8443 上 `45.77.18.13` 块加 `default_server`（自签 IP 证书）；新增 `server_name agg022.vip www.agg022.vip` 块，证书用现成的 `/etc/letsencrypt/live/agg022.vip/{fullchain,privkey}.pem` + `include /etc/letsencrypt/options-ssl-nginx.conf` + `ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem`，proxy 同上 → `https://agg022.vip:8443/` 走 Cloudflare 代理（CF 支持 8443 端口）到本机 8443。`nginx -t` OK → reload | 回滚到 #11 的版本（删掉 agg022.vip 的 server 块即可）；`nginx -t && systemctl reload nginx` |
 
 **未改动的既有项**：`agg022.vip.conf` / `agg022-ws-ssl.conf` / `conf.d/agg03-perf.conf`（既有 nginx 站点与证书、443/80 的 agg022.vip 监听）、`/opt/agg03*`、`/opt/vultr`、ssh 配置、systemd 其它 unit 一律未动。新增的是独立 nginx 站点文件 + 8443 端口；443/80 上 agg022.vip 的 server 块未改动（`server_name 45.77.18.13` 的 80 块只按 Host 匹配，不影响 agg022.vip）。8080、8443 均为新增端口，不与既有服务冲突（已用 `ss -lntp` 核对）。
 
@@ -46,7 +47,9 @@
 - 该机 `certbot 2.9.0` 已装，`/etc/letsencrypt/live/agg022.vip/` 有一张 LE 证书（域名 `agg022.vip` / `www.agg022.vip`，走 Cloudflare 橙云 104.21.x / 172.67.x）——**该证书的 SAN 里没有 45.77.18.13，用 IP 访问 TLS 一定不匹配**。
 - 授权清单里 22 个域名逐个 `Resolve-DnsName -Type A` 查过，**没有一个 A 记录指向 45.77.18.13**（全部 43.169.x/43.159.x/66.212.x/Cloudflare 等别处）→ 无法用 HTTP-01 给该 IP 签 Let's Encrypt 证书（certbot 2.9.0 也不支持 IP identifier）。
 - → 采用 **自签 IP SAN 证书**（`subjectAltName=IP:45.77.18.13`）+ nginx 独立端口 **8443** 反代到 127.0.0.1:8080。
-- 想免警告只有两条路：① 把一个域名 A 记录指到 45.77.18.13 后 `certbot --nginx -d <域名>`；② 用支持 IP 证书的 ACME 客户端（LE 的 short-lived IP cert，需 acme.sh/lego 新版本 + 80 端口 HTTP-01）。两者都未做。
+- 想免警告只有两条路：① 把一个域名 A 记录指到 45.77.18.13 后 `certbot --nginx -d <域名>`；② 用支持 IP 证书的 ACME 客户端（LE 的 short-lived IP cert，需 acme.sh/lego 新版本 + 80 端口 HTTP-01）。
+- **2027-01-02 补充（域名入口，见台账 #13）**：主机上已有的 `agg022.vip`（授权清单内）在 Cloudflare 橙云后面（A=`104.21.82.150` / `172.67.203.12`），且已有 LE 证书。**Cloudflare 代理支持 8443 端口**，所以在 nginx 8443 上加了一块 `server_name agg022.vip www.agg022.vip`（证书 = `/etc/letsencrypt/live/agg022.vip/`，与 443 站点同一张）→ 得到 **`https://agg022.vip:8443/`**：客户端 TLS 由 Cloudflare 边缘证书终止（**有效，无警告**），CF 回源到 `45.77.18.13:8443` 时 SNI=agg022.vip 命中 LE 证书块 → 到 8080。**agg022.vip 的 443/80 站点（agg03，127.0.0.1:8900）完全未动。**
+- Cloudflare 有一层会拦非浏览器指纹：`urllib` 默认 UA（`Python-urllib/3.11`）请求 `https://agg022.vip:8443/` 会被 CF 边缘返回 **403 `error code: 1010`**；带浏览器 UA（如 Chrome 131）则 200。这是 CF 侧行为，与应用无关。
 
 ---
 
@@ -212,6 +215,95 @@ systemctl reload nginx
 ufw allow 8443/tcp >/dev/null 2>&1 || true
 ```
 
+### 4.6 域名 HTTPS（`setup_appcore_https_domain.sh`，scp 到 /tmp 后 `bash /tmp/setup_appcore_https_domain.sh`）
+
+在 §4.5 的基础上把 `appcore-https.conf` 重写为两块 8443：`45.77.18.13` 加 `default_server`（自签 IP 证书），新增 `agg022.vip www.agg022.vip` 用现成 LE 证书。
+
+```bash
+#!/bin/bash
+set -e
+cat > /etc/nginx/sites-available/appcore-https.conf <<'EOF'
+server {
+    listen 8443 ssl http2 default_server;
+    listen [::]:8443 ssl http2 default_server;
+    server_name 45.77.18.13;
+    ssl_certificate     /etc/ssl/appcore/ip.crt;
+    ssl_certificate_key /etc/ssl/appcore/ip.key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_cache shared:appcore_ssl:10m;
+    ssl_session_timeout 10m;
+    client_max_body_size 512m;
+    access_log /var/log/nginx/appcore-https.access.log;
+    error_log  /var/log/nginx/appcore-https.error.log;
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 300s;
+        proxy_send_timeout 300s;
+        proxy_buffering off;
+    }
+}
+server {
+    listen 8443 ssl http2;
+    listen [::]:8443 ssl http2;
+    server_name agg022.vip www.agg022.vip;
+    ssl_certificate     /etc/letsencrypt/live/agg022.vip/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/agg022.vip/privkey.pem;
+    include /etc/letsencrypt/options-ssl-nginx.conf;
+    ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
+    client_max_body_size 512m;
+    access_log /var/log/nginx/appcore-https.access.log;
+    error_log  /var/log/nginx/appcore-https.error.log;
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 300s;
+        proxy_send_timeout 300s;
+        proxy_buffering off;
+    }
+}
+server {
+    listen 80;
+    listen [::]:80;
+    server_name 45.77.18.13;
+    return 301 https://45.77.18.13:8443$request_uri;
+}
+EOF
+nginx -t
+systemctl reload nginx
+# 源站 SNI 自检
+curl -sk --resolve agg022.vip:8443:127.0.0.1 -o /dev/null -w "SNI agg022.vip via 8443 -> %{http_code}\n" https://agg022.vip:8443/
+curl -sk -o /dev/null -w "https://127.0.0.1:8443/ -> %{http_code}\n" https://127.0.0.1:8443/
+echo | openssl s_client -connect 127.0.0.1:8443 -servername agg022.vip 2>/dev/null | openssl x509 -noout -subject -issuer -dates
+```
+
+**客户端侧验证（带浏览器 UA，否则 CF 返回 403 1010）**：
+
+```python
+import json, urllib.request
+BASE = "https://agg022.vip:8443"
+UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+def req(method, path, data=None, token=None):
+    body = json.dumps(data).encode() if data is not None else None
+    r = urllib.request.Request(BASE + path, data=body, method=method)
+    r.add_header("User-Agent", UA)
+    r.add_header("Accept", "text/html,application/json;q=0.9,*/*;q=0.8")
+    if body is not None: r.add_header("Content-Type", "application/json")
+    if token: r.add_header("Authorization", "Bearer " + token)
+    with urllib.request.urlopen(r, timeout=25) as resp:
+        return resp.status, resp.read().decode("utf-8", "replace")
+print(req("GET", "/"))
+print(req("POST", "/api/auth/login", {"username": "admin", "password": "admin123"}))
+```
+
 ---
 
 ## 5. 部署验证记录（实测回显）
@@ -249,6 +341,24 @@ ufw allow 8443/tcp >/dev/null 2>&1 || true
 | H10 | 不忽略证书校验直接访问 | `SSLError CERTIFICATE_VERIFY_FAILED: self-signed certificate` → 证明自签生效（浏览器需手动信任/点继续） |
 
 **HTTPS 入口**：`https://45.77.18.13:8443/`（自签 → 首次打开浏览器会警告，选"继续访问/高级→继续"）；`http://45.77.18.13:8080/` 原样保留；`http://45.77.18.13/` 会 301 到 8443。
+
+### 5.2 域名 HTTPS 验证（`https://agg022.vip:8443/`，走 Cloudflare，2027-01-02）
+
+| # | 检查 | 结果 |
+|---|---|---|
+| D1 | 源站 SNI 测试 `curl -sk --resolve agg022.vip:8443:127.0.0.1 https://agg022.vip:8443/` | **200** |
+| D2 | `openssl s_client -connect 127.0.0.1:8443 -servername agg022.vip` 的证书 | `subject=CN = agg022.vip`；`issuer=C = US, O = Let's Encrypt, CN = YE2`；`notBefore=Dec 27 11:22:03 2026 GMT`；`notAfter=Mar 27 11:22:02 2027 GMT` |
+| D3 | 不带 SNI（IP 访问）的证书 | `subject=CN = 45.77.18.13`；`issuer=CN = 45.77.18.13`（自签，default_server） |
+| D4 | 公网 `curl -sI https://agg022.vip:8443/` | **200**，`Server: cloudflare`，`cf-cache-status: DYNAMIC`，`alt-svc: h3=":8443"` |
+| D5 | 公网 Python（默认校验证书）`GET https://agg022.vip:8443/`（**无浏览器 UA**） | **403 `error code: 1010`**（Cloudflare 浏览器指纹拦截，非应用行为） |
+| D6 | 同请求带 Chrome UA | **200**，43350 B，`<title>營運管理後台</title>` |
+| D7 | 带 UA `POST /api/auth/login` admin/admin123 | **200**，token 213 字符（JWT `{"user_id":1,"username":"admin","role":"admin","channel_id":null,"iat":1798877842,"exp":1798964242}`） |
+| D8 | `GET /api/auth/me`（Bearer） | **200** `{"channel":null,"display_name":"超级管理员","id":1,"role":"admin","username":"admin"}` |
+| D9 | `GET /api/stats` | **200** 全 0 |
+| D10 | `GET /api/devices` | **200** `{"count":0,"devices":[]}` |
+| D11 | TLS 证书链（Python `ssl.create_default_context()` 直连 agg022.vip:8443） | `subject CN=agg022.vip`，`issuer Let's Encrypt YE1`，`SAN DNS:*.agg022.vip, agg022.vip`，`notAfter Mar 28 05:23:03 2027 GMT` → **有效，浏览器不告警** |
+
+**域名入口**：**`https://agg022.vip:8443/`**（Cloudflare 代理 → 本机 8443 → 127.0.0.1:8080；边缘证书有效，浏览器无警告）。注意 CF 会拦截非浏览器 UA（见 D5）；浏览器正常使用、或脚本带浏览器 UA 即可。`https://agg022.vip/`（443）仍是原 agg03 站点，未改。
 
 ---
 
@@ -306,7 +416,10 @@ systemctl start appcore
 
 1. **默认口令**：`admin / admin123` 是 `database.py` 首启 seed 的账号，未改。对外暴露 8080 后应立即改密（后台无改密接口的话，可在库里改 `users.password_hash`，或用 `auth.py` 的 hash 函数重算）。
 2. **Flask 开发服务器**：`app.run(..., debug=args.debug)` 起的是 Werkzeug 开发级服务器，非 gunicorn/uwsgi，不适合高并发；当前 `debug=False`（未传 `-d`）。
-3. **HTTPS 现状**：已加 nginx TLS 前置 —— `https://45.77.18.13:8443/`（自签 IP SAN 证书 `IP:45.77.18.13`，825 天，至 2029-04-06）。**自签 = 浏览器不认**，首次访问要手动信任/点"高级→继续"；要免警告需把域名 A 记录指到 45.77.18.13 后用 `certbot --nginx -d <域名>`（或支持 IP identifier 的 ACME 客户端）。`http://45.77.18.13:8080/` 明文直连仍保留（未关）；`http://45.77.18.13/` 已 301 → `https://45.77.18.13:8443/`。`agg022.vip` 的 443/80 站点未动。
+3. **HTTPS 现状（两个入口）**：
+   - **域名入口（推荐）**：`https://agg022.vip:8443/` —— Cloudflare 代理（橙云）→ 本机 nginx 8443（SNI=agg022.vip 命中 LE 证书块）→ 127.0.0.1:8080。**边缘证书有效（Let's Encrypt，无浏览器警告）**。CF 会拦非浏览器 UA（`Python-urllib` → 403 error code 1010），浏览器正常；脚本请带浏览器 UA。`agg022.vip` 的 443/80 站点（agg03，127.0.0.1:8900）未动。
+   - **IP 入口**：`https://45.77.18.13:8443/` —— 自签 IP SAN 证书（至 2029-04-06），浏览器会警告（点"高级→继续"）。
+   - `http://45.77.18.13:8080/` 明文直连仍保留（未关）；`http://45.77.18.13/` 已 301 → `https://45.77.18.13:8443/`。
 4. **JWT token 存内存 dict `_tokens`**：服务重启后已签发的 token 全部失效，需重登（这是 `auth.py` 现有实现，非部署引入）。
 5. **mirage 未部署**：`server/mirage/` 是重建的 146 端点管理面（`python3 -m mirage.main -p 8081`，自带 `mirage.db` 417KB，打包时已排除），本次未启动、未建库、未占端口。需要时另行起。
 6. **验证残留已清**：见台账 #9 与 §5 第 12 行；`users=1, channels=1, audit_logs=2` 为正常初始数据。
