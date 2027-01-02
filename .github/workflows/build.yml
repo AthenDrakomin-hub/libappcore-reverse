@@ -27,6 +27,7 @@ jobs:
         python -m py_compile server/appcore_server.py
         python -m py_compile server/database.py
         python -m py_compile server/auth.py
+        python -m py_compile server/crack_worker.py
         python -m py_compile controller/appcore_controller.py
 
     - name: Run unit tests (66 scripts, no pytest)
